@@ -9,45 +9,38 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/** Home, cards and plugin operations share the browser's Cookie jar and saved Basic account. */
+/** Home and plugin operations share the browser's Cookie jar and saved Basic account. */
 final class SessionClient {
     interface Cookies { String get(String url); void set(String url, String value) throws IOException; }
     interface BasicEncoder { String encode(byte[] value); }
     interface Events { void response(String method, String path, int status); }
     static final class Response {
         final int status;
-        final String contentType;
         final byte[] body;
-        Response(int status, String contentType, byte[] body) {
-            this.status = status; this.contentType = contentType; this.body = body;
+        Response(int status, byte[] body) {
+            this.status = status; this.body = body;
         }
         String text() { return new String(body, StandardCharsets.UTF_8); }
-    }
-    /** Ownership passes to the consumer; closing the image stream also releases its connection. */
-    static final class StreamResponse implements java.io.Closeable {
-        final int status;
-        final String contentType;
-        final InputStream body;
-        StreamResponse(int status,String contentType,InputStream body){this.status=status;this.contentType=contentType;this.body=body;}
-        @Override public void close()throws IOException{body.close();}
     }
     private final Cookies cookies;
     private final Events events;
     private final BasicEncoder basicEncoder;
-    SessionClient(Cookies cookies, Events events, BasicEncoder basicEncoder) { this.cookies = cookies; this.events = events; this.basicEncoder = basicEncoder; }
+    private final java.util.function.Predicate<String> allowsServer;
+    SessionClient(Cookies cookies, Events events, BasicEncoder basicEncoder) {
+        this(cookies, events, basicEncoder, UrlKit::isAllowedServerUrl);
+    }
+    SessionClient(Cookies cookies, Events events, BasicEncoder basicEncoder,
+                  java.util.function.Predicate<String> allowsServer) {
+        this.cookies = cookies;
+        this.events = events;
+        this.basicEncoder = basicEncoder;
+        this.allowsServer = allowsServer;
+    }
 
     Response request(String base, String user, String password, String method, String path,
                      String json, String csrf) throws IOException {
-        try(StreamResponse response=requestStream(base,user,password,method,path,json,csrf)){
-            ByteArrayOutputStream output=new ByteArrayOutputStream();byte[] buffer=new byte[8192];int count;
-            while((count=response.body.read(buffer))!=-1)output.write(buffer,0,count);
-            return new Response(response.status,response.contentType,output.toByteArray());
-        }
-    }
-
-    StreamResponse requestStream(String base,String user,String password,String method,String path,
-                                 String json,String csrf)throws IOException {
-        URI origin = URI.create(base);
+        if (!allowsServer.test(base)) throw new IOException("请先在网络与账号中允许此连接。");
+        URI origin = URI.create(UrlKit.normalizeResourceUrl(base));
         URI target = origin.resolve(path);
         if (!target.getScheme().equalsIgnoreCase(origin.getScheme())
                 || !target.getRawAuthority().equalsIgnoreCase(origin.getRawAuthority())) {
@@ -60,7 +53,7 @@ final class SessionClient {
             // A login redirect belongs to the browser; credentials stay on this origin.
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod(method);
-            connection.setRequestProperty("Accept", "application/json, image/*;q=0.9");
+            connection.setRequestProperty("Accept", "application/json");
             String cookie = cookies.get(target.toString());
             if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
             if (user != null && !user.isEmpty()) {
@@ -83,11 +76,16 @@ final class SessionClient {
                 }
             }
             events.response(method, target.getPath(), status);
-            InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-            InputStream stream=new java.io.FilterInputStream(input==null?new java.io.ByteArrayInputStream(new byte[0]):input){
-                @Override public void close()throws IOException{try{super.close();}finally{connection.disconnect();}}
-            };
-            return new StreamResponse(status,connection.getContentType(),stream);
-        } catch(IOException|RuntimeException error){connection.disconnect();throw error;}
+            try (InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
+                if (input == null) return new Response(status, new byte[0]);
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                return new Response(status, output.toByteArray());
+            }
+        } finally {
+            connection.disconnect();
+        }
     }
 }

@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2026 flashsky1024
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
 package io.github.flashsky1024.tavernium;
 
 import android.app.Activity;
@@ -71,13 +76,6 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final String TAG = "TavernKeep";
 
-    /** 心跳注入脚本。开头加了 __tkHb 短路守卫：已注入过就立刻返回，重复执行几乎零成本。 */
-    private static final String HEARTBEAT_JS = "(function(){try{if(window.__tkHb)return;window.__tkHb=1;Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});Object.defineProperty(document,'hasFocus',{value:function(){return true;},configurable:true});window.hasFocus=function(){return true;};var block=function(e){e.stopImmediatePropagation();};window.addEventListener('visibilitychange',block,true);document.addEventListener('visibilitychange',block,true);window.addEventListener('webkitvisibilitychange',block,true);document.addEventListener('webkitvisibilitychange',block,true);window.addEventListener('blur',block,true);window.addEventListener('pagehide',block,true);if(document.webkitHidden!==undefined){Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});}try{if(window.screen&&window.screen.orientation&&!window.__tkOrientHooked){window.__tkOrientHooked=true;screen.orientation.lock=function(){return Promise.resolve();};screen.orientation.unlock=function(){};}}catch(e2){}try{if(!window.__tkNetHooked){window.__tkNetHooked=true;var note=function(){try{if(window.TavernKeep&&window.TavernKeep.noteNetActivity){bridge.noteNetActivity();}}catch(en){}};if(window.fetch){var of=window.fetch;window.fetch=function(){note();return of.apply(this||window,arguments);};}if(window.XMLHttpRequest&&XMLHttpRequest.prototype&&XMLHttpRequest.prototype.open){var oxo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){note();return oxo.apply(this,arguments);};}}}catch(e3){}console.log('[TavernKeep] heartbeat js injected');}catch(e){console.log('[TavernKeep] inject error',e);}})();";
-
-    private static final String BLOB_DOWNLOAD_JS = "(function(){try{if(window.__tkBlobHooked)return;window.__tkBlobHooked=true;var blobMap={};var origCreate=window.URL.createObjectURL;window.URL.createObjectURL=function(obj){var url=origCreate.call(this,obj);if(obj instanceof Blob)blobMap[url]=obj;return url;};var origRevoke=window.URL.revokeObjectURL;window.URL.revokeObjectURL=function(url){delete blobMap[url];origRevoke.call(this,url);};function saveBase64(name,mime,base64){if(window.TavernKeep&&window.TavernKeep.saveBlob)bridge.saveBlob(name,mime,base64);}function emitBlob(name,blob){var r=new FileReader();r.onload=function(){saveBase64(name,blob.type||'application/octet-stream',r.result.split(',')[1]);};r.readAsDataURL(blob);}function saveAnchor(a){if(!a||!a.hasAttribute||!a.hasAttribute('download'))return false;var name=a.getAttribute('download')||'download';var href=a.href||'';if(href.indexOf('blob:')!==0&&href.indexOf('data:')!==0)return false;var blob=blobMap[href];if(blob)emitBlob(name,blob);else fetch(href).then(function(r){return r.blob();}).then(function(b){emitBlob(name,b);});return true;}document.addEventListener('click',function(e){var a=null;if(e.composedPath){var p=e.composedPath();for(var i=0;i<p.length;i++){if(p[i]&&p[i].tagName==='A'&&p[i].hasAttribute&&p[i].hasAttribute('download')){a=p[i];break;}}}if(!a&&e.target&&e.target.closest)a=e.target.closest('a');if(saveAnchor(a)){e.preventDefault();e.stopPropagation();}},true);var origClick=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.isConnected||!saveAnchor(this))return origClick.call(this);};console.log('[TavernKeep] blob/data download hook injected');}catch(e){console.log('[TavernKeep] blob hook error',e);}})();";
-
-
-    /** 两段脚本合并成一次 evaluateJavascript，把跨进程 IPC 次数减半。 */
     /**
      * JS 错误捕获：页面里未处理的异常、Promise rejection 以及**资源加载失败**转发到
      * console.error，由 onConsoleMessage 收进日志——SillyTavern 前端报错时不用连电脑看控制台。
@@ -87,17 +85,14 @@ public class MainActivity extends Activity {
      */
     private static final String JS_ERROR_HOOK = "(function(){try{if(window.__tkErrHooked)return;window.__tkErrHooked=1;var n=0,t=0;function r(m){var now=Date.now();if(now-t>1000){n=0;t=now;}if(++n>5)return;console.error('[tk-js] '+m);}function dg(el){try{var s=el.tagName||'?';if(el.id)s+='#'+el.id;var c=el.className;if(typeof c==='string'&&c.trim())s+='.'+c.trim().split(' ').slice(0,3).join('.');var p=el.parentElement;if(!p)return s+'{detached}';var ps=p.tagName;if(p.id)ps+='#'+p.id;var pc=p.className;if(typeof pc==='string'&&pc.trim())ps+='.'+pc.trim().split(' ').slice(0,2).join('.');return s+' in '+ps}catch(e){return '?'}}window.addEventListener('error',function(e){var x=e.target;if(x&&(x.src||x.href)){try{if(x.tagName==='IMG'){if(x.naturalWidth===1){return;}if(x.hasAttribute&&x.hasAttribute('src')){var _s=x.getAttribute('src');if(_s!==null&&String(_s).trim()===''){return;}}}}catch(_e0){}var u=String(x.src||x.href);if(u.length>110)u=u.slice(0,107)+'...';var h=String(x.outerHTML||'');if(h.length>130)h=h.slice(0,130)+'...';r('resource failed: '+(x.tagName||'?')+' '+u+' | el='+dg(x)+' | connected='+(x.isConnected===false?'no':'yes')+' | html='+h);return;}r((e.message||'error')+' @ '+(e.filename||'?')+':'+(e.lineno||0));},true);window.addEventListener('unhandledrejection',function(e){var y=e.reason;r('unhandled rejection: '+(y&&y.message?y.message:String(y)));});}catch(e){}})();";
 
-    private static final String INJECT_JS = HEARTBEAT_JS + BLOB_DOWNLOAD_JS + JS_ERROR_HOOK;
-
-    private static final long HEARTBEAT_INTERVAL_MS = 30000L;
-    private static final long NET_WAKELOCK_MS = 60000L;
-    /** 唤醒锁剩余时间还超过该值时不重复 acquire/release，减少抖动。 */
-    private static final long NET_WAKELOCK_RENEW_MS = 30000L;
+    private static final long HEARTBEAT_INTERVAL_MS = 30_000L;
+    private static final long NET_WAKELOCK_MS = 300_000L;
+    private static final long NET_WAKELOCK_RENEW_MS = 60_000L;
 
     private static final String EMPTY = "";
     private static final String DEFAULT_SERVER_URL = "";
     private static final String SERVER_URL_HELP =
-            "公网服务器请使用 https://；http:// 仅用于局域网 IP 或 localhost。";
+            "公网服务器请优先使用 HTTPS。其他明文地址可在「网络与账号」中单独允许。";
     private static final int FILE_CHOOSER_REQUEST = 1001;
     private static final int REPLY_PERMISSION_REQUEST = 1002;
     private static final String PREFS_NAME = "tavernkeep_prefs";
@@ -178,11 +173,15 @@ public class MainActivity extends Activity {
     private IdleController idleController;
     private final BridgeSession bridgeSession = new BridgeSession();
     private ReplyNotifier replyNotifier;
+    private final PasskeyHint passkeyHint = new PasskeyHint();
+    private String keepAliveScript = EMPTY;
+    private String downloadScript = EMPTY;
+    private String saveFileScript = EMPTY;
     private String replyScript = EMPTY;
     private String hostLoaderScript = EMPTY;
     private String hostThemeBarsScript = EMPTY;
     private String hostThemeLinkageScript = EMPTY;
-    private String themeDocumentToken = EMPTY;
+    private String committedDocumentToken = EMPTY;
     private String wineThemeTint = EMPTY;
     private String wineThemeText = EMPTY;
     private static final String LOADING_GIF_PATH = "/__qianjisan__/loading-animation.gif";
@@ -222,11 +221,26 @@ public class MainActivity extends Activity {
     private volatile String authPass = EMPTY;
     private volatile String serverUrl = EMPTY;
 
-    private boolean authRetried = false;
+    private static final long AUTH_RETRY_WINDOW_MS = 3000L;
+    private static final int AUTH_RETRY_LIMIT = 12;
+    private int authRetryCount;
+    private long authRetryWindowStart;
     private boolean authDialogShowing = false;
+    private NetworkSettings networkSettings;
+    private boolean safeMode;
+    private static final String PREF_LAST_SEEN_VERSION = "last_seen_version_code";
+    private static final int TEXT_LOG_EXPORT_REQUEST = 9217;
+    private ExternalWebPage externalPage;
+    private LinearLayout loadFailure;
+    private int wineCutoutMode;
+    private boolean wineEdgeToEdge;
+    private boolean wineStatusHidden;
+    private boolean wineNavigationHidden;
     private boolean webViewPaused = false;
     private boolean webViewTimersPaused;
     private boolean activityStopped;
+    private boolean checkDeliveryOnReturn;
+    private long lastHeartbeatAt, pendingHeartbeatAt, lastHeartbeatLog;
     /** 当前是否处于 resumed 状态：决定渲染进程死亡时当场重建还是等回前台。 */
     private boolean activityResumed = false;
     /** 后台期间渲染进程被回收/崩溃，回到前台后需要重建 WebView。 */
@@ -262,10 +276,15 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             long t0 = System.nanoTime();
-            injectScripts(MainActivity.this.webView);
+            long now = SystemClock.elapsedRealtime();
+            if (lastHeartbeatAt != 0 && now - lastHeartbeatAt > HEARTBEAT_INTERVAL_MS * 2) {
+                PerfLog.w("KeepAlive", "native heartbeat gapMs=" + (now - lastHeartbeatAt));
+            }
+            lastHeartbeatAt = now;
+            checkPageHeartbeat("tick");
             PerfMonitor.mark("heartbeat", System.nanoTime() - t0);
             if (MainActivity.this.handler != null && MainActivity.this.webView != null
-                    && !prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)) {
+                    && !safeMode && !prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)) {
                 MainActivity.this.handler.postDelayed(this, HEARTBEAT_INTERVAL_MS);
             }
         }
@@ -275,48 +294,41 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         this.prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        this.networkSettings = new NetworkSettings(this.prefs);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         reloadPrefs();
         PerfLog.init(this);
+        int failures = CrashReporter.streak(this);
+        if (failures >= CrashReporter.SAFE_MODE_THRESHOLD) showStartupRecovery(failures);
+        else initializeUi();
+    }
+
+    private String readScript(String asset) {
+        try (InputStream in = getAssets().open(asset)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            PerfLog.w(TAG, "script unavailable: " + asset);
+            return EMPTY;
+        }
+    }
+
+    private void initializeUi() {
+        CrashReporter.markBoot(this);
+        if (handler == null) handler = new Handler();
+        handler.postDelayed(() -> CrashReporter.markBootCompleted(getApplicationContext()), CrashReporter.BOOT_WINDOW_MS);
         PerfLog.setVerbose(this.prefs.getBoolean(PREF_VERBOSE_LOG, false));
         this.replyNotifier = new ReplyNotifier(this);
-        try (InputStream in = getAssets().open("reply-notifications.js")) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            int n;
-            while ((n = in.read(buffer)) != -1) {
-                out.write(buffer, 0, n);
-            }
-            this.replyScript = new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            PerfLog.w(TAG, "reply notification hook unavailable");
-        }
-        try (InputStream in = getAssets().open("bainiao/host-loader.js")) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-            this.hostLoaderScript = new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException error) {
-            PerfLog.w(TAG, "host loader skin unavailable");
-        }
-        try (InputStream in = getAssets().open("bainiao/host-theme-bars.js")) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-            this.hostThemeBarsScript = new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException error) {
-            PerfLog.w(TAG, "host theme bars unavailable");
-        }
-        try (InputStream in = getAssets().open("bainiao/host-theme-linkage.js")) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-            this.hostThemeLinkageScript = new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException error) {
-            PerfLog.w(TAG, "host theme linkage unavailable");
-        }
+        this.keepAliveScript = readScript("bainiao/host-keepalive.js");
+        this.saveFileScript = readScript("bainiao/host-save-file.js");
+        this.downloadScript = readScript("bainiao/host-download.js");
+        this.replyScript = readScript("reply-notifications.js");
+        this.hostLoaderScript = readScript("bainiao/host-loader.js");
+        this.hostThemeBarsScript = readScript("bainiao/host-theme-bars.js");
+        this.hostThemeLinkageScript = readScript("bainiao/host-theme-linkage.js");
         try {
             // 进程 fork 时刻：与 onPageFinished 相减得到真实冷启动耗时
             this.processStartMs = Process.getStartElapsedRealtime();
@@ -325,19 +337,31 @@ public class MainActivity extends Activity {
         PerfLog.i(TAG, "onCreate sdk=" + Build.VERSION.SDK_INT + " device=" + Build.MANUFACTURER + "/" + Build.MODEL
                 + " server=" + TextKit.shortUrl(this.serverUrl));
         this.cacheManager = new CacheManager(this);
-        this.cacheManager.setCredentialOrigin(this.serverUrl);
+        this.cacheManager.setCredentialOrigin(networkSettings.allows(this.serverUrl) ? this.serverUrl : "");
         applySystemBars();
         applyKeepScreenOn(false);
-        this.handler = new Handler();
         ensureIdleController();
         this.appearance = new LocalAppearance(this, this.prefs);
         this.appearance.updateExistingShortcutIntent();
         this.homeController = new HomeController(this, this.prefs, new HomeController.Host() {
             public void clearHttpAuthentication() { MainActivity.this.clearHttpAuthentication(); }
-            public void connectionChanged() { reloadPrefs(); MainActivity.this.authRetried = false; if (MainActivity.this.webView != null) { MainActivity.this.closeBrowser(); MainActivity.this.showHome(); } }
+            public void connectionChanged() { reloadPrefs(); if (MainActivity.this.webView != null) { MainActivity.this.closeBrowser(); MainActivity.this.showHome(); } }
             public void enterBrowser() { MainActivity.this.enterBrowser(); }
+            public void networkPolicyChanged() {
+                reloadPrefs();
+                if (MainActivity.this.webView != null && !networkSettings.allows(serverUrl)) {
+                    MainActivity.this.closeBrowser();
+                    MainActivity.this.showHome();
+                }
+            }
             public void closeBrowser() { MainActivity.this.closeBrowser(); MainActivity.this.showHome(); }
             public boolean browserOpen() { return MainActivity.this.webView != null; }
+            public boolean browserCanGoBack() { return MainActivity.this.browserCanGoBack(); }
+            public void browserGoBack() {
+                if (!MainActivity.this.browserCanGoBack()) return;
+                MainActivity.this.enterBrowser();
+                MainActivity.this.webView.goBack();
+            }
             public void settingsChanged(String key) { applyLocalSetting(key); }
             public void readThemes(java.util.function.BiConsumer<org.json.JSONObject,String> completed) { MainActivity.this.readThemes(completed); }
             public void clearConnection(boolean delete, Runnable completed) { MainActivity.this.clearConnection(delete, completed); }
@@ -350,10 +374,84 @@ public class MainActivity extends Activity {
             public boolean appResumed() { return activityResumed&&!updateUiDestroyed&&!isFinishing()&&!isDestroyed(); }
             public void updateSurfaceChanged(boolean showing) { updateSurfaceActive=showing;applySystemBars();showFloatingOverlay(); }
         }, this.appearance);
-        if (this.serverUrl.isEmpty()) showHome();
+        if (this.serverUrl.isEmpty() || safeMode) showHome();
         else enterBrowser();
-        handleReplyIntent(getIntent());
-        startStartupUpdateCheck();
+        if (!safeMode) {
+            handleReplyIntent(getIntent());
+            startStartupUpdateCheck();
+            maybeShowWhatsNew();
+        }
+    }
+
+    private void showStartupRecovery(int failures) {
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        actions.setGravity(android.view.Gravity.CENTER);
+        int padding = (int) (24 * getResources().getDisplayMetrics().density);
+        actions.setPadding(padding, padding, padding, padding);
+        TextView heading = new TextView(this);
+        heading.setText("千机伞启动恢复");
+        heading.setTextSize(22);
+        actions.addView(heading);
+        TextView detail = new TextView(this);
+        detail.setText("连续 " + failures + " 次启动失败。可先导出诊断，或进入首页检查连接。\n\n" + CrashReporter.logHint(this));
+        detail.setPadding(0, padding / 2, 0, padding / 2);
+        actions.addView(detail);
+        android.widget.Button continueSafe = new android.widget.Button(this);
+        continueSafe.setText("进入安全模式");
+        continueSafe.setOnClickListener(button -> {
+            safeMode = true;
+            initializeUi();
+        });
+        actions.addView(continueSafe);
+        android.widget.Button export = new android.widget.Button(this);
+        export.setText("导出诊断 ZIP");
+        export.setOnClickListener(button -> exportPerfLog());
+        actions.addView(export);
+        if (failures >= CrashReporter.RECOVERY_THRESHOLD) {
+            android.widget.Button repair = new android.widget.Button(this);
+            repair.setText("清理本机网页数据");
+            repair.setOnClickListener(button -> new AlertDialog.Builder(this).setTitle("清理本机网页数据？")
+                    .setMessage("会删除此 App 的网页登录状态、本机网页存储和缓存。酒馆地址、入口账号、App 设置和服务器数据会保留。")
+                    .setNegativeButton("取消", null).setPositiveButton("清理并进入安全模式", (dialog, which) -> {
+                        repair.setEnabled(false);
+                        new Thread(() -> {
+                            try {
+                                CrashReporter.clearWebData(this);
+                                runOnUiThread(() -> {
+                                    if (isFinishing() || isDestroyed() || this.homeController != null) return;
+                                    safeMode = true;
+                                    initializeUi();
+                                });
+                            } catch (IOException error) {
+                                runOnUiThread(() -> {
+                                    repair.setEnabled(true);
+                                    continueSafe.setEnabled(true);
+                                    Toast.makeText(this, "清理未完成，可以导出诊断或进入安全模式。", Toast.LENGTH_LONG).show();
+                                });
+                            }
+                        }, "qianjisan-recovery").start();
+                        continueSafe.setEnabled(false);
+                    }).show());
+            actions.addView(repair);
+        }
+        setContentView(actions);
+    }
+
+    private void maybeShowWhatsNew() {
+        int previous = prefs.getInt(PREF_LAST_SEEN_VERSION, 0);
+        if (previous >= BuildConfig.VERSION_CODE) return;
+        if (previous == 0 && serverUrl.isEmpty()) {
+            prefs.edit().putInt(PREF_LAST_SEEN_VERSION, BuildConfig.VERSION_CODE).apply();
+            return;
+        }
+        handler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            new AlertDialog.Builder(this).setTitle("千机伞 " + BuildConfig.VERSION_NAME + " 更新说明")
+                    .setMessage("调整了后台生成时的保活。返回酒馆时会检查 Luker 的回复连接。诊断日志新增了后台运行和连接状态。")
+                    .setPositiveButton("知道了", null).show();
+            prefs.edit().putInt(PREF_LAST_SEEN_VERSION, BuildConfig.VERSION_CODE).apply();
+        }, 700L);
     }
 
     private void ensureIdleController() {
@@ -379,11 +477,28 @@ public class MainActivity extends Activity {
         boolean full = wine && (isBurnInIdle() || this.customView != null);
         boolean hideStatus = wine && (full || !this.prefs.getBoolean("show_status_bar", true));
         int statusColor = wine ? SystemBars.themeColor(this.wineThemeTint, this.wineThemeText, localColor) : localColor;
-        SystemBars.apply(getWindow(), hideStatus, full, statusColor, localColor);
+        int cutout = wine ? prefs.getInt("cutout_mode", 0) : 2;
+        wineCutoutMode = cutout;
+        wineEdgeToEdge = wine && Build.VERSION.SDK_INT >= 28 && cutout != 2;
+        wineStatusHidden = hideStatus;
+        wineNavigationHidden = full;
+        try {
+            SystemBars.applyCutout(getWindow(), cutout);
+            SystemBars.apply(getWindow(), hideStatus, full, statusColor, localColor, wineEdgeToEdge);
+        } catch (RuntimeException error) {
+            wineEdgeToEdge = false;
+            PerfLog.w(TAG, "window appearance unavailable");
+        }
+        if (contentRoot != null) {
+            contentRoot.setBackgroundColor(full ? Color.BLACK : statusColor);
+            if (!wineEdgeToEdge) contentRoot.setPadding(0, 0, 0, 0);
+            contentRoot.requestApplyInsets();
+        }
         if (this.homeController != null) this.homeController.systemBarsChanged();
     }
 
     private void showHome() {
+        closeExternalPage();
         this.browserVisible = false;
         applySystemBars();
         if (this.appearance != null) this.appearance.hideOverlay();
@@ -410,6 +525,11 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "请先保存酒馆地址", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (!networkSettings.allows(this.serverUrl)) {
+            showHome();
+            showConnectionEditor(false);
+            return;
+        }
         this.homeController.visibilityChanged(false);
         if (this.webView != null && this.browserContainer != null) {
             this.browserVisible = true;
@@ -427,10 +547,22 @@ public class MainActivity extends Activity {
         PerfLog.i("Browser", "entered");
     }
 
+    private boolean browserCanGoBack() {
+        WebView view = this.webView;
+        if (view == null || !view.canGoBack()) return false;
+        android.webkit.WebBackForwardList history = view.copyBackForwardList();
+        android.webkit.WebHistoryItem previous = history.getItemAtIndex(history.getCurrentIndex() - 1);
+        return previous != null && sameServerOrigin(previous.getUrl()) && networkSettings.allows(previous.getUrl());
+    }
+
     /** Both pages stay attached; only their containers stop drawing and accepting touches. */
     private void showContent(View content) {
         if (this.contentRoot == null) {
             this.contentRoot = new FrameLayout(this);
+            this.contentRoot.setOnApplyWindowInsetsListener((view, insets) -> {
+                SystemBars.applyContentInsets(view, insets, wineEdgeToEdge, wineStatusHidden, wineNavigationHidden, wineCutoutMode);
+                return wineEdgeToEdge ? insets.consumeSystemWindowInsets() : insets;
+            });
             setContentView(this.contentRoot);
         }
         if (content.getParent() != this.contentRoot) {
@@ -452,14 +584,16 @@ public class MainActivity extends Activity {
     }
 
     private void applyPageSettings() {
-        boolean keepalive = !this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false);
+        boolean keepalive = !safeMode && !this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false);
         applyBackgroundExecutionPolicy();
         applySystemBars();
         this.handler.removeCallbacks(this.heartbeatRunnable);
         if (this.webView != null && keepalive) {
+            if (isTrustedPage(this.committedDocumentToken)) injectScripts(this.webView);
             this.handler.post(this.heartbeatRunnable);
             startKeepAliveService();
         } else {
+            lastHeartbeatAt = pendingHeartbeatAt = 0;
             releaseNetWakeLock();
             stopPageService();
         }
@@ -484,7 +618,7 @@ public class MainActivity extends Activity {
     private void applyBackgroundExecutionPolicy() {
         WebView current = this.webView;
         if (current == null) return;
-        boolean keepalive = !this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false);
+        boolean keepalive = !safeMode && !this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false);
         if (current instanceof KeepAliveWebView) ((KeepAliveWebView) current).setKeepAliveEnabled(keepalive);
         boolean pausePage = !keepalive && (!this.activityResumed || !this.browserVisible);
         boolean pauseTimers = !keepalive && this.activityStopped;
@@ -507,6 +641,69 @@ public class MainActivity extends Activity {
         if (sameServerOrigin(current.getUrl())) {
             current.evaluateJavascript(FRAME_RATE_HOOK_JS + backgroundFrameStateJs(), null);
         }
+        if (!keepalive) {
+            checkDeliveryOnReturn = false;
+        } else if (this.activityStopped || !this.browserVisible) {
+            if (!checkDeliveryOnReturn) checkPageHeartbeat("background");
+            checkDeliveryOnReturn = true;
+        } else if (this.activityResumed && checkDeliveryOnReturn) {
+            checkDeliveryOnReturn = false;
+            checkPageHeartbeat("resume");
+        }
+    }
+
+    private synchronized boolean netWakeHeld() {
+        return netWakeLock != null && netWakeLock.isHeld();
+    }
+
+    /** A callback distinguishes a delayed Android timer from an unresponsive page.
+     * The page reports only activity flags, never the content of a request. */
+    private void checkPageHeartbeat(String phase) {
+        WebView page = webView;
+        String token = committedDocumentToken;
+        if (page == null || safeMode || prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)
+                || !isTrustedPage(token) || !sameServerOrigin(page.getUrl())) return;
+        long sent = SystemClock.elapsedRealtime();
+        boolean tick = "tick".equals(phase);
+        boolean background = !activityResumed || !browserVisible;
+        if (tick && pendingHeartbeatAt != 0) {
+            if (sent - pendingHeartbeatAt >= HEARTBEAT_INTERVAL_MS && sent - lastHeartbeatLog >= HEARTBEAT_INTERVAL_MS) {
+                PerfLog.w("KeepAlive", "webview pendingMs=" + (sent - pendingHeartbeatAt) + " wake=" + netWakeHeld());
+                lastHeartbeatLog = sent;
+            }
+            return;
+        }
+        if (!tick) {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) PerfLog.i("KeepAlive", phase + " wake=" + netWakeHeld()
+                    + " screen=" + pm.isInteractive() + " idle=" + pm.isDeviceIdleMode()
+                    + " saver=" + pm.isPowerSaveMode() + " exempt=" + pm.isIgnoringBatteryOptimizations(getPackageName()));
+        }
+        pendingHeartbeatAt = sent;
+        String js = "typeof window.__tkHbPing==='function'?window.__tkHbPing("
+                + "resume".equals(phase) + "," + (tick && background) + "):null";
+        page.evaluateJavascript(js, value -> {
+            if (page != webView || !isTrustedPage(token)) return;
+            if (pendingHeartbeatAt == sent) pendingHeartbeatAt = 0;
+            if (safeMode || prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)) return;
+            long now = SystemClock.elapsedRealtime();
+            long lag = now - sent;
+            if (value == null || !value.matches("[0-9]|1[0-5]")) {
+                PerfLog.w("KeepAlive", "missing page heartbeat, reinstalling");
+                injectScripts(page);
+                return;
+            }
+            int flags = Integer.parseInt(value);
+            boolean active = (flags & 1) != 0;
+            boolean held = netWakeHeld();
+            if (!tick || lag >= 3000 || (active && !held) || PerfLog.isVerbose()
+                    || (background && (active || now - lastHeartbeatLog >= 300000))) {
+                PerfLog.i("KeepAlive", phase + " jsMs=" + lag + " work=" + active
+                        + " generating=" + ((flags & 2) != 0) + " wake=" + held
+                        + " socket=" + ((flags & 4) != 0 ? "open" : (flags & 8) != 0 ? "disconnected" : "n/a"));
+                lastHeartbeatLog = now;
+            }
+        });
     }
 
     private String backgroundFrameStateJs() {
@@ -641,7 +838,7 @@ public class MainActivity extends Activity {
         this.wineThemeText = EMPTY;
         WebView webView = new KeepAliveWebView(this);
         this.webView = webView;
-        ((KeepAliveWebView) webView).setKeepAliveEnabled(!this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false));
+        ((KeepAliveWebView) webView).setKeepAliveEnabled(!safeMode && !this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false));
         webView.setBackgroundColor(Color.parseColor("#18191c"));
         // 用 FrameLayout 承载 WebView：挂机黑屏遮罩要盖在它上面。
         // 旧容器由 close/recovery 显式移除，本地首页与远端容器共用持久 Activity 根。
@@ -657,6 +854,7 @@ public class MainActivity extends Activity {
         WebSettings settings = this.webView.getSettings();
         this.webView.resumeTimers();
         settings.setJavaScriptEnabled(true);
+        settings.setSupportMultipleWindows(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
@@ -687,8 +885,18 @@ public class MainActivity extends Activity {
         this.webView.setWebViewClient(new TavernWebViewClient());
         this.webView.setWebChromeClient(new WebChromeClient() {
             @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean userGesture,
+                                          android.os.Message result) {
+                if (view != MainActivity.this.webView || !userGesture || !browserVisible
+                        || !sameServerOrigin(view.getUrl()) || externalPage != null
+                        || !(result.obj instanceof WebView.WebViewTransport)) return false;
+                openExternalPage(true).attach(result);
+                return true;
+            }
+            @Override
             public boolean onShowFileChooser(WebView webView2, ValueCallback<Uri[]> valueCallback,
                                              WebChromeClient.FileChooserParams fileChooserParams) {
+                if (webView2 != MainActivity.this.webView || !browserVisible || !sameServerOrigin(webView2.getUrl())) return false;
                 if (MainActivity.this.filePathCallback != null) {
                     MainActivity.this.filePathCallback.onReceiveValue(null);
                 }
@@ -750,7 +958,9 @@ public class MainActivity extends Activity {
             @Override
             public void onDownloadStart(String url, String userAgent2, String contentDisposition,
                                         String mimeType, long contentLength) {
-                MainActivity.this.downloadToLocal(url, contentDisposition, mimeType);
+                if (webView == MainActivity.this.webView && sameServerOrigin(webView.getUrl())) {
+                    MainActivity.this.downloadToLocal(url, contentDisposition, mimeType);
+                }
             }
         });
 
@@ -790,11 +1000,12 @@ public class MainActivity extends Activity {
     private void preSeedHttpAuth() {
         String user = this.authUser;
         String pass = this.authPass;
-        if (user == null || user.isEmpty() || this.serverUrl == null || this.serverUrl.isEmpty()) {
+        if (this.webView == null || user == null || user.isEmpty()
+                || !networkSettings.allows(this.serverUrl)) {
             return;
         }
         try {
-            String host = CacheManager.hostOf(this.serverUrl);
+            String host = UrlKit.hostOf(this.serverUrl);
             if (host.isEmpty()) {
                 return;
             }
@@ -820,9 +1031,19 @@ public class MainActivity extends Activity {
         return FRAME_RATE_HOOK_JS + "window.__tkMinFrameInterval=" + intervalMs + ";";
     }
 
-    /** 把两段注入脚本合并为一次 evaluateJavascript，减少跨进程 IPC。 */
+    /** The token stays in the top document's closure, including DownloadListener fallbacks. */
+    private StringBuilder pageScript() {
+        return new StringBuilder("(function(raw,token){if(window.top!==window||location.origin!==")
+                .append(TextKit.jsQuote(UrlKit.originOf(this.serverUrl))).append(")return;")
+                .append("var bridge={noteNetActivity:function(){raw.noteNetActivity(token);},")
+                .append("netIdle:function(){raw.netIdle(token);},")
+                .append("saveBlob:function(n,m,b){raw.saveBlob(token,n,m,b);},")
+                .append("replyReady:function(e){raw.replyReady(token,e);}};")
+                .append(this.saveFileScript);
+    }
+
     private void injectScripts(WebView target) {
-        if (target == null) {
+        if (target == null || target != this.webView) {
             return;
         }
         long t0 = System.nanoTime();
@@ -831,15 +1052,12 @@ public class MainActivity extends Activity {
             if (token.isEmpty()) {
                 return;
             }
-            // 原生桥存在于所有 frame；只有同源顶层文档取得闭包内的本页凭证。
-            StringBuilder js = new StringBuilder("(function(raw,token){")
-                    .append("if(window.top!==window||location.origin!=='")
-                    .append(UrlKit.originOf(this.serverUrl)).append("')return;")
-                    .append("var bridge={noteNetActivity:function(){raw.noteNetActivity(token);},")
-                    .append("saveBlob:function(n,m,b){raw.saveBlob(token,n,m,b);},")
-                    .append("replyReady:function(e){raw.replyReady(token,e);}};")
-                    .append(this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)
-                            ? BLOB_DOWNLOAD_JS + JS_ERROR_HOOK : INJECT_JS);
+            StringBuilder js = pageScript();
+            if (!safeMode && !this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)) {
+                js.append(this.keepAliveScript);
+            }
+            if (!this.saveFileScript.isEmpty()) js.append(this.downloadScript);
+            js.append(JS_ERROR_HOOK);
             if (!this.hostLoaderScript.isEmpty()) {
                 String gifUrl = UrlKit.originOf(this.serverUrl) + LOADING_GIF_PATH
                         + "?v=" + this.appearance.loadingAnimationVersion();
@@ -882,7 +1100,7 @@ public class MainActivity extends Activity {
         if (target == null || target != this.webView || this.hostThemeLinkageScript.isEmpty()) return;
         String token = this.bridgeSession.tokenFor(target.getUrl(), this.serverUrl);
         // A new navigation token exists before WebView replaces the old DOM.
-        if (token.isEmpty() || !token.equals(this.themeDocumentToken)) return;
+        if (token.isEmpty() || !token.equals(this.committedDocumentToken)) return;
         org.json.JSONObject policy = new org.json.JSONObject();
         try {
             policy.put("enabled", this.prefs.getBoolean("theme_linkage", false));
@@ -906,7 +1124,7 @@ public class MainActivity extends Activity {
     private void readThemes(java.util.function.BiConsumer<org.json.JSONObject,String> completed) {
         final WebView target = this.webView;
         final String token = target == null ? "" : this.bridgeSession.tokenFor(target.getUrl(), this.serverUrl);
-        if (token.isEmpty() || !token.equals(this.themeDocumentToken)) { completed.accept(unavailableThemes(target != null), null); return; }
+        if (token.isEmpty() || !token.equals(this.committedDocumentToken)) { completed.accept(unavailableThemes(target != null), null); return; }
         target.evaluateJavascript("window.__qjsThemeLinkage ? window.__qjsThemeLinkage.read() : ({ready:false,options:[]})", result -> {
             if (target != this.webView || !isTrustedPage(token)) {
                 completed.accept(unavailableThemes(this.webView != null), null); return;
@@ -921,9 +1139,14 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void resetAuthenticationRetryWindow() {
+        this.authRetryCount = 0;
+        this.authRetryWindowStart = 0L;
+    }
+
     private void clearHttpAuthentication() {
+        resetAuthenticationRetryWindow();
         WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword();
-        this.authRetried = false;
     }
 
     private void reloadPrefs() {
@@ -935,15 +1158,15 @@ public class MainActivity extends Activity {
         this.authPass = connection.password;
         this.serverUrl = connection.url;
         if (this.cacheManager != null) {
-            this.cacheManager.setCredentialOrigin(this.serverUrl);
+            this.cacheManager.setCredentialOrigin(networkSettings.allows(this.serverUrl) ? this.serverUrl : "");
         }
     }
 
     /** 同时检查持久化的旧地址和新输入，避免只有设置界面做了限制。 */
     private void loadServerPage(WebView target, String url) {
         if (target == null) return;
-        if (UrlKit.isAllowedServerUrl(url)) {
-            target.loadUrl(url);
+        if (networkSettings.allows(url)) {
+            target.loadUrl(UrlKit.normalizeResourceUrl(url));
             return;
         }
         target.loadUrl("about:blank");
@@ -1326,53 +1549,134 @@ public class MainActivity extends Activity {
                 Toast.LENGTH_LONG).show();
     }
 
+    private boolean isDisallowedHttp(String url) {
+        return url != null && url.regionMatches(true, 0, "http:", 0, 5) && !networkSettings.allows(url);
+    }
+
+    private NavigationPolicy.Route tavernRoute(String url) {
+        NavigationPolicy.Route route = networkSettings.route(url, this.serverUrl);
+        if (route == NavigationPolicy.Route.TAVERN && !networkSettings.allows(url)) return NavigationPolicy.Route.DENY;
+        return route;
+    }
+
+    private boolean routeTavernNavigation(Uri url) {
+        if (url == null) return true;
+        switch (tavernRoute(url.toString())) {
+            case TAVERN:
+                return false;
+            case ISOLATED:
+                if (browserVisible && externalPage == null) {
+                    PerfLog.i(TAG, "open in app: " + UrlKit.originOf(url.toString()));
+                    openExternalPage(false).load(url);
+                }
+                return true;
+            case SYSTEM:
+                if (browserVisible) openSystemLink(url);
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void openSystemLink(Uri uri) {
+        PerfLog.i(TAG, "open externally: " + UrlKit.originOf(uri.toString()));
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (Exception error) {
+            Toast.makeText(this, "没有可以打开该链接的应用", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private ExternalWebPage openExternalPage(boolean popup) {
+        ExternalWebPage page = new ExternalWebPage(this, new ExternalWebPage.Host() {
+            public NavigationPolicy.Route route(String url) { return tavernRoute(url); }
+            public boolean allows(String url) { return networkSettings.allows(url); }
+            public void openSystem(Uri uri) { openSystemLink(uri); }
+            public void loginPageFinished(WebView page, String url) {
+                passkeyHint.onPageFinished(page, url, networkSettings);
+            }
+            public void returnToTavern(String url) {
+                if (webView != null && sameServerOrigin(url)) loadServerPage(webView, url);
+            }
+            public void refreshTavern() {
+                if (webView != null && browserVisible) {
+                    loadServerPage(webView, sameServerOrigin(webView.getUrl()) ? webView.getUrl() : serverUrl);
+                }
+            }
+            public void closed(ExternalWebPage closed) {
+                if (externalPage == closed) externalPage = null;
+            }
+        }, popup);
+        this.externalPage = page;
+        return page;
+    }
+
+    private void closeExternalPage() {
+        if (this.externalPage != null) this.externalPage.close();
+    }
+
+    private void showLoadFailure() {
+        if (browserContainer == null || loadFailure != null) return;
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setBackgroundColor(SystemBars.localColor((getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES));
+        TextView info = new TextView(this);
+        info.setText("连不上酒馆");
+        info.setGravity(android.view.Gravity.CENTER);
+        banner.addView(info);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(android.view.Gravity.CENTER);
+        android.widget.Button edit = new android.widget.Button(this);
+        edit.setText("修改连接");
+        edit.setOnClickListener(button -> showConnectionEditor(true));
+        actions.addView(edit);
+        android.widget.Button retry = new android.widget.Button(this);
+        retry.setText("重试");
+        retry.setOnClickListener(button -> {
+            hideLoadFailure();
+            loadServerPage(webView, serverUrl);
+        });
+        actions.addView(retry);
+        banner.addView(actions);
+        browserContainer.addView(banner, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP));
+        loadFailure = banner;
+    }
+
+    private void hideLoadFailure() {
+        if (loadFailure != null) {
+            if (loadFailure.getParent() instanceof ViewGroup) {
+                ((ViewGroup) loadFailure.getParent()).removeView(loadFailure);
+            }
+            loadFailure = null;
+        }
+    }
+
     private class TavernWebViewClient extends WebViewClient {
-        /**
-         * 站内导航留在 WebView，站外链接交给系统浏览器。
-         *
-         * <p>此前一律 return false：等同于任何页面（广告跳转、被投毒的扩展外链、
-         * 聊天里点到的恶意地址）都能在这个挂着 JS 接口的 WebView 里执行脚本。
-         * 现在只放行配置的服务器来源，其余一律外抛，非 http(s) 协议同样交给系统。</p>
-         */
         @Override
         public boolean shouldOverrideUrlLoading(WebView webView, WebResourceRequest request) {
-            // 只拦主框架导航：跨域 iframe（视频嵌入、扩展面板）必须留在 WebView 里，
-            // 一律外抛会把这些功能直接废掉。
-            if (request == null || !request.isForMainFrame()) {
-                return false;
-            }
-            Uri uri = request.getUrl();
-            if (uri == null || uri.getScheme() == null) {
-                return false;
-            }
-            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
-            if (("http".equals(scheme) || "https".equals(scheme))
-                    && sameServerOrigin(uri.toString())) {
-                return false;
-            }
-            return openExternally(uri);
-        }
-
-        /** 用系统浏览器/对应应用打开链接，返回 true 表示这次导航已被消费。 */
-        private boolean openExternally(Uri uri) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
-            } catch (Exception e) {
-                PerfLog.w(TAG, "cannot open external url: " + TextKit.shortUrl(uri.toString()));
-                Toast.makeText(MainActivity.this, "没有可以打开该链接的应用",
-                        Toast.LENGTH_SHORT).show();
-            }
-            return true;
+            return request != null && request.isForMainFrame()
+                    && routeTavernNavigation(request.getUrl());
         }
 
         @Override
         public void onPageStarted(WebView webView, String str, Bitmap bitmap) {
             if (webView != MainActivity.this.webView) return;
-            MainActivity.this.authRetried = false;
+            resetAuthenticationRetryWindow();
             MainActivity.this.wineThemeTint = EMPTY;
             MainActivity.this.wineThemeText = EMPTY;
             MainActivity.this.applySystemBars();
             MainActivity.this.bridgeSession.beginDocument(str, MainActivity.this.serverUrl);
+            MainActivity.this.committedDocumentToken = EMPTY;
+            MainActivity.this.pendingHeartbeatAt = 0;
+            releaseNetWakeLock();
+            hideLoadFailure();
+            if (!"about:blank".equals(str) && !sameServerOrigin(str)) {
+                webView.stopLoading();
+                routeTavernNavigation(Uri.parse(str));
+                return;
+            }
             if (MainActivity.this.replyNotifier != null) {
                 MainActivity.this.replyNotifier.resetDocument();
             }
@@ -1414,7 +1718,7 @@ public class MainActivity extends Activity {
         @Override
         public void onPageCommitVisible(WebView webView, String url) {
             if (webView == MainActivity.this.webView) {
-                MainActivity.this.themeDocumentToken = MainActivity.this.bridgeSession.tokenFor(webView.getUrl(), MainActivity.this.serverUrl);
+                MainActivity.this.committedDocumentToken = MainActivity.this.bridgeSession.tokenFor(webView.getUrl(), MainActivity.this.serverUrl);
                 injectScripts(webView);
                 injectThemeBars(webView);
                 injectThemeLinkage(webView, false);
@@ -1423,7 +1727,8 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView webView, String str) {
-            if (webView != MainActivity.this.webView) return;
+            if (webView != MainActivity.this.webView
+                    || !sameServerOrigin(webView.getUrl())) return;
             // 重定向后 onPageStarted 的地址可能已过期，用"页面实际停在哪"覆盖一次
             try {
                 String actual = webView.getUrl();
@@ -1485,10 +1790,11 @@ public class MainActivity extends Activity {
                         + " in " + cost + "ms (reload, process up " + upMs + "ms)");
             }
             PerfMonitor.setPageCounts(MainActivity.this.pageStarts, MainActivity.this.pageFinishes);
-            MainActivity.this.themeDocumentToken = MainActivity.this.bridgeSession.tokenFor(webView.getUrl(), MainActivity.this.serverUrl);
+            MainActivity.this.committedDocumentToken = MainActivity.this.bridgeSession.tokenFor(webView.getUrl(), MainActivity.this.serverUrl);
             injectScripts(webView);
             injectThemeBars(webView);
             injectThemeLinkage(webView, false);
+            passkeyHint.onPageFinished(webView, str, networkSettings);
         }
 
         @Override
@@ -1499,6 +1805,9 @@ public class MainActivity extends Activity {
             String url = request == null ? "?" : String.valueOf(request.getUrl());
             if (main) {
                 PerfLog.w(TAG, "page error: " + desc + " url=" + TextKit.shortUrl(url));
+                // Chromium uses -3 for aborted navigations. Switching pages is not a failed connection.
+                if (webView == MainActivity.this.webView && error != null && error.getErrorCode() != -3
+                        && sameServerOrigin(url)) showLoadFailure();
             } else {
                 PerfLog.d(TAG, "resource error: " + desc + " url=" + TextKit.shortUrl(url));
             }
@@ -1510,15 +1819,17 @@ public class MainActivity extends Activity {
             int code = errorResponse == null ? -1 : errorResponse.getStatusCode();
             String url = request == null ? "?" : String.valueOf(request.getUrl());
             if (code >= 400) {
+                if (code >= 500 && webView == MainActivity.this.webView && request != null
+                        && request.isForMainFrame() && sameServerOrigin(url)) showLoadFailure();
                 PerfLog.d(TAG, "http " + code + " " + TextKit.shortUrl(url));
             }
         }
 
         @Override
         public void onReceivedHttpAuthRequest(WebView webView, HttpAuthHandler httpAuthHandler,
-                                              String str, String str2) {
+                                              String host, String realm) {
             String expectedHost = UrlKit.hostOf(MainActivity.this.serverUrl);
-            String challengedHost = str == null ? EMPTY : str;
+            String challengedHost = host == null ? EMPTY : host;
             if (expectedHost.startsWith("[") && expectedHost.endsWith("]")) {
                 expectedHost = expectedHost.substring(1, expectedHost.length() - 1);
             }
@@ -1526,7 +1837,9 @@ public class MainActivity extends Activity {
                 challengedHost = challengedHost.substring(1, challengedHost.length() - 1);
             }
             String currentPage = webView == null ? null : webView.getUrl();
-            if (expectedHost.isEmpty() || !expectedHost.equalsIgnoreCase(challengedHost)
+            if (webView == null || webView != MainActivity.this.webView
+                    || !networkSettings.allows(MainActivity.this.serverUrl)
+                    || expectedHost.isEmpty() || !expectedHost.equalsIgnoreCase(challengedHost)
                     || (currentPage != null && !currentPage.isEmpty()
                     && !"about:blank".equals(currentPage)
                     && !UrlKit.isTrustedMainUrl(currentPage, MainActivity.this.serverUrl))) {
@@ -1535,22 +1848,31 @@ public class MainActivity extends Activity {
                 return;
             }
             String user = MainActivity.this.authUser;
-            if (!user.isEmpty() && !MainActivity.this.authRetried) {
-                MainActivity.this.authRetried = true;
+            long now = SystemClock.elapsedRealtime();
+            if (MainActivity.this.authRetryCount == 0
+                    || now - MainActivity.this.authRetryWindowStart >= AUTH_RETRY_WINDOW_MS) {
+                MainActivity.this.authRetryWindowStart = now;
+                MainActivity.this.authRetryCount = 0;
+            }
+            // 并发的首次挑战各有一次机会，已被拒绝的凭据交给登录弹窗处理。
+            if (!user.isEmpty() && httpAuthHandler.useHttpAuthUsernamePassword()
+                    && MainActivity.this.authRetryCount < AUTH_RETRY_LIMIT) {
+                MainActivity.this.authRetryCount++;
                 // 只记 host/realm，绝不记录凭据
-                PerfLog.i(TAG, "http auth: retry with saved user for " + str + " realm=" + str2);
+                PerfLog.i(TAG, "http auth: retry with saved user for " + host + " realm=" + realm);
                 httpAuthHandler.proceed(user, MainActivity.this.authPass);
             } else {
-                PerfLog.w(TAG, "http auth: failed for " + str + " realm=" + str2
+                PerfLog.w(TAG, "http auth: failed for " + host + " realm=" + realm
                         + " (hasSaved=" + !user.isEmpty() + ")");
                 httpAuthHandler.cancel();
                 MainActivity.this.showAuthDialog(!user.isEmpty());
             }
         }
 
-        /** 仅本机 GIF 虚拟路径由 App 提供；其余资源继续使用 WebView 网络栈。 */
+        /** 明文准入和本机 GIF 在此处理；站内资源仍由 WebView 自行缓存。 */
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView webView, WebResourceRequest request) {
+            if (request != null && isDisallowedHttp(request.getUrl().toString())) return ExternalWebPage.blockedHttp();
             if (request != null && LOADING_GIF_PATH.equals(request.getUrl().getPath())
                     && "GET".equals(request.getMethod())
                     && UrlKit.isSameOrigin(request.getUrl().toString(), MainActivity.this.serverUrl)) {
@@ -1576,16 +1898,27 @@ public class MainActivity extends Activity {
         @Override
         public boolean onRenderProcessGone(WebView webView, RenderProcessGoneDetail detail) {
             boolean current = MainActivity.this.webView == webView;
-            if (current) MainActivity.this.bridgeSession.clear();
+            if (current) {
+                closeExternalPage();
+                hideLoadFailure();
+                MainActivity.this.bridgeSession.clear();
+                MainActivity.this.pendingHeartbeatAt = 0;
+                MainActivity.this.checkDeliveryOnReturn = false;
+                releaseNetWakeLock();
+                resetAuthenticationRetryWindow();
+            }
             boolean crashed = Build.VERSION.SDK_INT >= 26 && detail != null && detail.didCrash();
             Log.w(TAG, "render process gone, didCrash=" + crashed);
             PerfLog.w(TAG, "render process gone, didCrash=" + crashed
+                    + ", priority=" + (Build.VERSION.SDK_INT >= 26 && detail != null ? detail.rendererPriorityAtExit() : -1)
                     + ", foreground=" + MainActivity.this.activityResumed);
             if (current) {
                 MainActivity.this.webView = null;
                 MainActivity.this.wineThemeTint = EMPTY;
                 MainActivity.this.wineThemeText = EMPTY;
-                if (MainActivity.this.webViewTimersPaused) webView.resumeTimers();
+                if (MainActivity.this.webViewTimersPaused) {
+                    webView.resumeTimers();
+                }
                 MainActivity.this.webViewPaused = false;
                 MainActivity.this.webViewTimersPaused = false;
             }
@@ -1602,7 +1935,9 @@ public class MainActivity extends Activity {
             if (parent != null) {
                 parent.removeView(webView);
             }
-            if (current) MainActivity.this.removeBrowserContainer();
+            if (current) {
+                MainActivity.this.removeBrowserContainer();
+            }
             try {
                 webView.destroy();
             } catch (Exception ignored) {
@@ -1668,7 +2003,7 @@ public class MainActivity extends Activity {
                         ConnectionSettings.save(MainActivity.this.prefs, MainActivity.this.serverUrl,
                                 user, passInput.getText().toString(), MainActivity.this::clearHttpAuthentication);
                         MainActivity.this.reloadPrefs();
-                        MainActivity.this.authRetried = false;
+                        resetAuthenticationRetryWindow();
                         MainActivity.this.preSeedHttpAuth();
                         WebView wv = MainActivity.this.webView;
                         if (wv != null) {
@@ -1821,53 +2156,70 @@ public class MainActivity extends Activity {
     }
 
     private void showServerDialog() {
-        if (isFinishing() || isDestroyed()) {
-            return;
-        }
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (getResources().getDisplayMetrics().density * 20.0f);
-        layout.setPadding(pad, pad / 2, pad, 0);
+        showConnectionEditor(this.browserVisible);
+    }
 
-        final EditText input = new EditText(this);
-        input.setHint("https://your-sillytavern-server.com/");
-        input.setText(this.serverUrl);
-        input.setSingleLine(true);
-        layout.addView(input);
+    private void showConnectionEditor(boolean enterAfterSave) {
+        if (isFinishing() || isDestroyed()) return;
+        ConnectionSettings.Saved current = ConnectionSettings.read(prefs);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int padding = (int) (getResources().getDisplayMetrics().density * 20);
+        form.setPadding(padding, 0, padding, 0);
+        EditText url = new EditText(this);
+        url.setSingleLine(true);
+        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        url.setHint("酒馆地址");
+        url.setText(current.url);
+        form.addView(url);
+        EditText user = new EditText(this);
+        user.setSingleLine(true);
+        user.setHint("入口用户名");
+        user.setText(current.username);
+        form.addView(user);
+        EditText password = new EditText(this);
+        password.setSingleLine(true);
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setHint("入口密码");
+        password.setText(current.password);
+        form.addView(password);
 
-        new AlertDialog.Builder(this)
-                .setTitle("设置 SillyTavern 服务器地址")
-                .setMessage("输入你的 SillyTavern 网址，保存后自动加载。\n\n" + SERVER_URL_HELP)
-                .setView(layout)
-                .setCancelable(false)
-                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                        String url = input.getText().toString().trim();
-                        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                            Toast.makeText(MainActivity.this, "地址必须以 http:// 或 https:// 开头",
-                                    Toast.LENGTH_SHORT).show();
-                            showServerDialog();
-                            return;
-                        }
-                        if (!UrlKit.isAllowedServerUrl(url)) {
-                            Toast.makeText(MainActivity.this, SERVER_URL_HELP, Toast.LENGTH_LONG).show();
-                            showServerDialog();
-                            return;
-                        }
-                        if (!url.endsWith("/")) {
-                            url = url + "/";
-                        }
-                        MainActivity.this.prefs.edit().putString(PREF_SERVER_URL, url).apply();
-                        MainActivity.this.reloadPrefs();
-                        WebView wv = MainActivity.this.webView;
-                        if (wv != null) {
-                            loadServerPage(wv, url);
-                        }
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("酒馆连接")
+                .setMessage(SERVER_URL_HELP).setView(form)
+                .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        dialog.setOnShowListener(shown -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            String address = url.getText().toString().trim();
+            Runnable save = () -> {
+                boolean changed = ConnectionSettings.save(prefs, address, user.getText().toString().trim(),
+                        password.getText().toString(), this::clearHttpAuthentication);
+                if (changed) {
+                    closeBrowser();
+                    homeController.invalidateSession();
+                    reloadPrefs();
+                }
+                dialog.dismiss();
+                if (enterAfterSave && (changed || webView == null)) enterBrowser();
+                else if (enterAfterSave) loadServerPage(webView, serverUrl);
+                else homeController.stateChanged();
+            };
+            if (networkSettings.allows(address)) {
+                save.run();
+            } else {
+                String origin = NavigationPolicy.trustableOrigin(address);
+                if (origin.isEmpty()) {
+                    url.setError("请输入有效的酒馆地址");
+                    return;
+                }
+                new AlertDialog.Builder(this).setTitle("允许明文 HTTP？")
+                        .setMessage(origin + "\n\n此地址的登录信息与聊天内容将通过明文连接传输。")
+                        .setNegativeButton("取消", null).setPositiveButton("允许并保存", (confirm, which) -> {
+                            networkSettings.changeEntry(false, origin, false);
+                            save.run();
+                        }).show();
+            }
+        }));
+        dialog.show();
     }
 
     /**
@@ -2327,9 +2679,18 @@ public class MainActivity extends Activity {
 
     /** A manual check joins the startup request, receiving its actual result. */
     private void checkUpdates(java.util.function.BiConsumer<String,String> completed) {
-        if(updateDownloadCancel!=null){if(completed!=null)completed.accept(null,"正在下载更新，请稍候。");return;}
-        if(updateCheckWaiters==null)updateCheckWaiters=new java.util.ArrayList<>();
-        if(completed!=null)updateCheckWaiters.add(completed);
+        if (updateDownloadCancel != null) {
+            if (completed != null) {
+                completed.accept(null, "正在下载更新，请稍候。");
+            }
+            return;
+        }
+        if (updateCheckWaiters == null) {
+            updateCheckWaiters = new java.util.ArrayList<>();
+        }
+        if (completed != null) {
+            updateCheckWaiters.add(completed);
+        }
         if(updateChecking)return;
         updateChecking=true;
         if(homeController!=null)homeController.updateCheckChanged("checking");
@@ -2469,17 +2830,27 @@ public class MainActivity extends Activity {
     /** 下载走独立线程，边下边写盘，不再把整个文件读进内存（聊天记录导出可能几十 MB）。 */
     private void downloadToLocal(final String url, final String contentDisposition,
                                  final String mimeType) {
-        final String cookie = sameServerOrigin(url)
-                ? CookieManager.getInstance().getCookie(url) : null;
+        if (url == null) return;
+        if (url.regionMatches(true, 0, "blob:", 0, 5) || url.regionMatches(true, 0, "data:", 0, 5)) {
+            savePageDownload(url, mimeType);
+            return;
+        }
+        final String requestUrl = UrlKit.normalizeResourceUrl(url);
+        if (isDisallowedHttp(requestUrl)) {
+            Toast.makeText(this, SERVER_URL_HELP, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String cookie = sameServerOrigin(requestUrl)
+                ? CookieManager.getInstance().getCookie(requestUrl) : null;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 InputStream in = null;
                 try {
                     PerfLog.i(TAG, "download start: " + TextKit.shortUrl(url));
-                    in = MainActivity.this.cacheManager.fetchStream(url, "GET",
-                            MainActivity.this.userAgent,
-                            MainActivity.this.authUser, MainActivity.this.authPass, cookie);
+                    if (isDisallowedHttp(requestUrl)) throw new IOException(SERVER_URL_HELP);
+                    in = MainActivity.this.cacheManager.fetchDownload(requestUrl, MainActivity.this.userAgent,
+                            MainActivity.this.authUser, MainActivity.this.authPass, cookie, networkSettings::allows);
                     final String name = TextKit.guessFileName(url, contentDisposition, mimeType);
                     saveStreamToDownloads(name, mimeType, in);
                     PerfLog.i(TAG, "download done: " + name);
@@ -2506,58 +2877,72 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    void saveBlobToLocal(final String name, final String mimeType, final String base64) {
-        // 文件名来自页面里的 a.download，可以带 ../ 或绝对路径；不消毒就会写到下载目录之外。
-        final String safeName = TextKit.sanitizeFileName(name);
-        // 本方法由 JS bridge 线程调用（无 Looper），Toast 必须回主线程
-        if (base64 == null || base64.isEmpty()) {
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    Toast.makeText(MainActivity.this, "保存失败：文件内容为空",
-                            Toast.LENGTH_SHORT).show();
+    private void savePageDownload(String url, String mimeType) {
+        WebView page = this.webView;
+        if (page == null) return;
+        String token = bridgeSession.tokenFor(page.getUrl(), this.serverUrl);
+        if (!isTrustedPage(token) || !token.equals(this.committedDocumentToken)) {
+            Toast.makeText(this, "当前页面无法保存文件", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (url.regionMatches(true, 0, "data:", 0, 5)) {
+            new Thread(() -> {
+                try {
+                    int comma = url.indexOf(',');
+                    if (comma < 0) throw new IOException("data URL 缺少内容");
+                    if (url.length() - comma - 1 > MAX_BLOB_BASE64_CHARS) {
+                        throw new IOException("文件过大");
+                    }
+                    String meta = url.substring(5, comma);
+                    String mime = meta.split(";", 2)[0].trim();
+                    if (mime.isEmpty()) mime = mimeType == null ? "application/octet-stream" : mimeType;
+                    boolean encoded = meta.toLowerCase(Locale.ROOT).endsWith(";base64");
+                    byte[] bytes = android.webkit.URLUtil.decode(url.substring(comma + 1).getBytes(StandardCharsets.UTF_8));
+                    if (encoded) bytes = Base64.decode(bytes, Base64.DEFAULT);
+                    saveExport(TextKit.exportName("", mime), mime, bytes);
+                } catch (Exception error) {
+                    exportMessage("保存失败：" + error.getMessage());
                 }
-            });
+            }, "qianjisan-data-download").start();
+            return;
+        }
+        if (saveFileScript.isEmpty()) {
+            exportMessage("保存失败：无法读取页面文件");
+            return;
+        }
+        StringBuilder js = pageScript().append("savePageFile(").append(TextKit.jsQuote(url))
+                .append(",'',").append(TextKit.jsQuote(mimeType))
+                .append(");})(window.TavernKeep,'").append(token).append("');");
+        page.evaluateJavascript(js.toString(), null);
+    }
+
+    private void exportMessage(String message) {
+        runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_SHORT).show());
+    }
+
+    private void saveExport(String name, String mime, byte[] data) throws IOException {
+        if (data.length > MAX_BLOB_BASE64_CHARS / 4 * 3) throw new IOException("文件超过 48 MB 上限");
+        saveStreamToDownloads(name, mime, new ByteArrayInputStream(data));
+        exportMessage("已保存到下载/SillyTavern：" + name);
+    }
+
+    void saveBlobToLocal(final String name, final String mimeType, final String base64) {
+        if (base64 == null || base64.isEmpty()) {
+            exportMessage(base64 == null ? "保存失败：无法读取页面文件" : "保存失败：文件内容为空");
             return;
         }
         if (base64.length() > MAX_BLOB_BASE64_CHARS) {
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    // base64 是原文的 4/3，上限换算成文件大小才符合用户直觉
-                    Toast.makeText(MainActivity.this, "保存失败：文件过大（超过 "
-                                    + (MAX_BLOB_BASE64_CHARS / (1024 * 1024) * 3 / 4) + "MB 上限）",
-                            Toast.LENGTH_LONG).show();
-                }
-            });
+            exportMessage("保存失败：文件超过 48 MB 上限");
             return;
         }
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    byte[] data = Base64.decode(base64, 0);
-                    saveStreamToDownloads(safeName, mimeType, new ByteArrayInputStream(data));
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            Toast.makeText(MainActivity.this, "已保存到下载/SillyTavern：" + safeName,
-                                    Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            Toast.makeText(MainActivity.this, "保存失败：" + e.getMessage(),
-                                    Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                }
+        new Thread(() -> {
+            try {
+                saveExport(TextKit.exportName(name, mimeType), mimeType, Base64.decode(base64, Base64.DEFAULT));
+            } catch (Exception error) {
+                exportMessage("保存失败：" + error.getMessage());
             }
-        }).start();
+        }, "qianjisan-blob-download").start();
     }
-
 
     /** 流式写入下载目录，常量级内存占用。 */
     private void saveStreamToDownloads(String name, String mime, InputStream in)
@@ -2678,14 +3063,12 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void noteNetActivity(String token) {
-            MainActivity mainActivity = this.activity;
-            if (mainActivity == null) {
-                return;
-            }
-            if (!mainActivity.isTrustedPage(token)) {
-                return;
-            }
-            mainActivity.acquireNetWakeLock();
+            if (activity != null) activity.acquireNetWakeLock(token);
+        }
+
+        @JavascriptInterface
+        public void netIdle(String token) {
+            if (activity != null && activity.isTrustedPage(token)) activity.releaseNetWakeLock();
         }
 
         @JavascriptInterface
@@ -2744,13 +3127,15 @@ public class MainActivity extends Activity {
      * 跨域 iframe 即使拿到原生对象，也无法取得主文档闭包中的凭证。</p>
      */
     private boolean isTrustedPage(String token) {
-        return this.bridgeSession.accepts(token, this.lastMainUrl, this.serverUrl);
+        return networkSettings.allows(this.serverUrl)
+                && this.bridgeSession.accepts(token, this.lastMainUrl, this.serverUrl);
     }
 
     /* 按需唤醒：有网络请求时短暂持有 CPU 唤醒锁，空闲即放，让系统深度休眠省电。
        锁的剩余时间还很长时不再反复 release/acquire，减少系统调用抖动。 */
-    private void acquireNetWakeLock() {
-        if (this.webView == null || this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)) return;
+    private synchronized void acquireNetWakeLock(String token) {
+        if (safeMode || this.webView == null || !isTrustedPage(token)
+                || this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)) return;
         try {
             if (this.netWakeLock == null) {
                 PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -2761,17 +3146,16 @@ public class MainActivity extends Activity {
                         "tavernkeep:net_wake");
                 this.netWakeLock.setReferenceCounted(false);
             }
-            synchronized (this) {
-                long now = System.currentTimeMillis();
-                if (this.netWakeLock.isHeld() && this.netWakeLockExpiry - now > NET_WAKELOCK_RENEW_MS) {
-                    return;
-                }
-                if (this.netWakeLock.isHeld()) {
-                    this.netWakeLock.release();
-                }
-                this.netWakeLock.acquire(NET_WAKELOCK_MS);
-                this.netWakeLockExpiry = now + NET_WAKELOCK_MS;
+            long now = SystemClock.elapsedRealtime();
+            if (this.netWakeLock.isHeld() && this.netWakeLockExpiry - now > NET_WAKELOCK_RENEW_MS) {
+                return;
             }
+            if (this.netWakeLock.isHeld()) {
+                this.netWakeLock.release();
+            }
+            this.netWakeLock.acquire(NET_WAKELOCK_MS);
+            this.netWakeLockExpiry = now + NET_WAKELOCK_MS;
+            PerfLog.d(TAG, "net wake lock acquired/renewed 300s");
         } catch (Exception unused) {
         }
     }
@@ -2781,6 +3165,7 @@ public class MainActivity extends Activity {
             if (this.netWakeLock != null && this.netWakeLock.isHeld()) {
                 try {
                     this.netWakeLock.release();
+                    PerfLog.d(TAG, "net wake lock released");
                 } catch (Exception ignored) {
                 }
             }
@@ -2800,22 +3185,9 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if (i == LOG_EXPORT_REQUEST) {
+        if (i == LOG_EXPORT_REQUEST || i == TEXT_LOG_EXPORT_REQUEST) {
             if (i2 == RESULT_OK && intent != null && intent.getData() != null) {
-                final Uri target = intent.getData();
-                new Thread(() -> {
-                    try {
-                        PerfLog.flushAndWait();
-                        try (InputStream input = new FileInputStream(PerfLog.currentLog());
-                             OutputStream output = getContentResolver().openOutputStream(target)) {
-                            if (output == null) throw new IOException("无法打开保存位置");
-                            copy(input, output);
-                        }
-                        runOnUiThread(() -> Toast.makeText(this, "试用诊断已保存", Toast.LENGTH_LONG).show());
-                    } catch (Exception error) {
-                        runOnUiThread(() -> Toast.makeText(this, "诊断保存失败，请重新选择保存位置。", Toast.LENGTH_LONG).show());
-                    }
-                }, "bainiao-log-export").start();
+                saveDiagnosticFile(intent.getData(), i == LOG_EXPORT_REQUEST);
             }
             return;
         }
@@ -2893,6 +3265,7 @@ public class MainActivity extends Activity {
     }
 
     private void startKeepAliveService() {
+        if (safeMode) return;
         if (this.keepAliveStarted || this.webView == null || this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false)) return;
         this.keepAliveStarted = true;
         Intent intent = new Intent(this, KeepAliveService.class);
@@ -2905,6 +3278,7 @@ public class MainActivity extends Activity {
 
     /** 开启性能监控：启动采样 + 注册 JS 探针 + 立即播种一次探针脚本。 */
     private void startPerfMonitor() {
+        if (safeMode) return;
         PerfMonitor.setJsProbe(makeJsProbe());
         PerfMonitor.start(this);
         WebView wv = this.webView;
@@ -3016,18 +3390,79 @@ public class MainActivity extends Activity {
     }
 
     /** Save through the system picker on every supported Android version. */
-    private void exportPerfLog() {
-        File source = PerfLog.currentLog();
-        if (source == null || !source.exists()) {
-            Toast.makeText(this, "暂无试用诊断，请完成一次操作后再导出。", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain")
+    private void exportPerfLog() { launchDiagnosticPicker(true); }
+
+    private void launchDiagnosticPicker(boolean zip) {
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new java.util.Date());
+        Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(zip ? "application/zip" : "text/plain")
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .putExtra(Intent.EXTRA_TITLE, "qianjisan-trial-"
-                        + new java.text.SimpleDateFormat("MMdd-HHmm", Locale.US).format(new java.util.Date()) + ".log");
-        try { startActivityForResult(save, LOG_EXPORT_REQUEST); }
-        catch (Exception error) { Toast.makeText(this, "无法打开保存位置，请检查系统文件应用。", Toast.LENGTH_LONG).show(); }
+                .putExtra(Intent.EXTRA_TITLE, "qianjisan-logs-" + stamp + (zip ? ".zip" : ".txt"));
+        try {
+            startActivityForResult(save, zip ? LOG_EXPORT_REQUEST : TEXT_LOG_EXPORT_REQUEST);
+        } catch (Exception error) {
+            Toast.makeText(this, "无法打开系统文件选择器", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void saveDiagnosticFile(Uri target, boolean zip) {
+        new Thread(() -> {
+            File archive = null;
+            try {
+                PerfLog.flushAndWait();
+                java.util.List<File> sources = PerfLog.logFiles();
+                sources.addAll(CrashReporter.recentCrashFiles(this, 5));
+                if (sources.isEmpty()) throw new IOException("暂无可导出的诊断");
+                if (zip) {
+                    try {
+                        archive = LogBundle.build(getCacheDir(), sources, CrashReporter.metadata());
+                    } catch (IOException error) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            new AlertDialog.Builder(this).setTitle("ZIP 打包失败")
+                                    .setMessage("可以改为导出一份包含可读日志的文本文件。")
+                                    .setNegativeButton("取消", null)
+                                    .setPositiveButton("选位置", (dialog, which) -> launchDiagnosticPicker(false)).show();
+                        });
+                        return;
+                    }
+                }
+                try (OutputStream output = getContentResolver().openOutputStream(target)) {
+                    if (output == null) throw new IOException("无法打开保存位置");
+                    if (archive != null) {
+                        try (InputStream input = new FileInputStream(archive)) { copy(input, output); }
+                    } else {
+                        writeDiagnosticText(sources, output);
+                    }
+                }
+                runOnUiThread(() -> Toast.makeText(this, "诊断已保存", Toast.LENGTH_LONG).show());
+            } catch (IOException | InterruptedException error) {
+                runOnUiThread(() -> Toast.makeText(this, "诊断保存失败：" + error.getMessage(), Toast.LENGTH_LONG).show());
+            } finally {
+                if (archive != null) archive.delete();
+            }
+        }, "qianjisan-log-export").start();
+    }
+
+    private void writeDiagnosticText(java.util.List<File> sources, OutputStream output) throws IOException {
+        output.write(CrashReporter.metadata().getBytes(StandardCharsets.UTF_8));
+        int copied = 0;
+        long remaining = 32L * 1024 * 1024;
+        byte[] buffer = new byte[16 * 1024];
+        for (File file : sources) {
+            try (InputStream input = new FileInputStream(file)) {
+                output.write(("\n--- " + file.getName() + " ---\n").getBytes(StandardCharsets.UTF_8));
+                int read;
+                while ((read = input.read(buffer)) >= 0) {
+                    remaining -= read;
+                    if (remaining < 0) throw new IOException("日志总量超过 32 MB");
+                    output.write(buffer, 0, read);
+                }
+                copied++;
+            } catch (java.io.FileNotFoundException rotated) {
+                // The runtime logger may rotate a file while the archive is being saved.
+            }
+        }
+        if (copied == 0) throw new IOException("暂无可导出的诊断");
     }
 
     @Override
@@ -3037,6 +3472,10 @@ public class MainActivity extends Activity {
 
     /** 系统处理输入法后，退出全屏视频或返回本地首页；本地子页先回首页。 */
     private void handleBackKey() {
+        if (this.externalPage != null) {
+            closeExternalPage();
+            return;
+        }
         if (this.customView != null) {
             hideCustomView();
             return;
@@ -3141,15 +3580,16 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * 退到后台时不再绘制；保活的执行优先级和按需帧回调另由统一策略维护。
-     */
+    /** 系统隐藏 Activity 窗口时，保活中的酒馆不再额外切换网页的可见性。
+     * 本地首页和防烧屏遮罩仍由各自的页面逻辑隐藏酒馆。 */
     @Override
     protected void onStop() {
         super.onStop();
         this.activityStopped = true;
         WebView wv = this.webView;
-        if (wv != null) wv.setVisibility(View.INVISIBLE);
+        if (wv != null && (safeMode || this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false))) {
+            wv.setVisibility(View.INVISIBLE);
+        }
         applyBackgroundExecutionPolicy();
         PerfLog.i("RemoteWindow", "onStop pauseBg=" + this.prefs.getBoolean(PREF_PAUSE_IN_BACKGROUND, false));
     }
@@ -3165,7 +3605,12 @@ public class MainActivity extends Activity {
 
     /** The remote page owns heartbeat, overlays, downloads, wake lock and its keepalive service. */
     private void closeBrowser() {
+        closeExternalPage();
+        hideLoadFailure();
         this.pendingWebViewRecovery = false;
+        this.checkDeliveryOnReturn = false;
+        this.pendingHeartbeatAt = this.lastHeartbeatAt = 0;
+        resetAuthenticationRetryWindow();
         this.bridgeSession.clear();
         if (this.customView != null) hideCustomView();
         if (this.appearance != null) this.appearance.hideOverlay();

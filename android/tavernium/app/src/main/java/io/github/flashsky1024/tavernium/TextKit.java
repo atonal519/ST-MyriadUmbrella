@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2026 flashsky1024
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
 package io.github.flashsky1024.tavernium;
 
 import java.util.Locale;
@@ -15,6 +20,58 @@ import java.util.Locale;
 final class TextKit {
 
     private TextKit() {
+    }
+
+    /**
+     * 拼进 {@code evaluateJavascript} 的字符串字面量，用单引号包裹。
+     *
+     * <p>反斜杠和单引号必须转义，否则页面给的 blob URL 或文件名能把注入脚本提前截断；
+     * 换行与 U+2028/U+2029 在 JS 字符串里也是非法的。尖括号转成 {@code \x3c}
+     * 是便宜的第二道保险。</p>
+     */
+    static String jsQuote(String s) {
+        if (s == null) {
+            return "''";
+        }
+        StringBuilder b = new StringBuilder(s.length() + 16);
+        b.append('\'');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\':
+                    b.append("\\\\");
+                    break;
+                case '\'':
+                    b.append("\\'");
+                    break;
+                case '\n':
+                    b.append("\\n");
+                    break;
+                case '\r':
+                    b.append("\\r");
+                    break;
+                case '\u2028':
+                    b.append("\\u2028");
+                    break;
+                case '\u2029':
+                    b.append("\\u2029");
+                    break;
+                case '<':
+                    b.append("\\x3c");
+                    break;
+                default:
+                    b.append(c);
+            }
+        }
+        b.append('\'');
+        return b.toString();
+    }
+
+    static String exportName(String name, String mime) {
+        String base = name == null || name.trim().isEmpty() ? "qianjisan-" + System.currentTimeMillis() : name;
+        base = sanitizeFileName(base);
+        String extension = extensionFromMime(mime);
+        return extension != null && base.indexOf('.') < 0 ? sanitizeFileName(base + "." + extension) : base;
     }
 
     /**
@@ -157,6 +214,8 @@ final class TextKit {
         if (lower.contains("zip")) {
             return "zip";
         }
+        if (lower.contains("text/csv")) return "csv";
+        if (lower.contains("text/markdown")) return "md";
         if (lower.contains("text/plain")) {
             return "txt";
         }

@@ -22,6 +22,7 @@
          usesCleartextTraffic=true：用户自建 SillyTavern 常跑在局域网 http://192.168.x.x:8000，
          targetSdk 34 默认禁止明文，会导致引导页填 http 后白屏且无任何提示。 -->
     <application
+        android:name="io.github.flashsky1024.tavernium.TavernApplication"
         android:theme="@style/Theme.Bainiao"
         android:label="${appLabel}"
         android:icon="@drawable/icon_ink"

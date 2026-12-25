@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2026 flashsky1024
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
 package io.github.flashsky1024.tavernium;
 
 import android.content.Context;
@@ -985,6 +990,44 @@ public class CacheManager {
             throw new IOException("HTTP " + code);
         }
         return openBody(conn);
+    }
+
+    /** 直连下载逐跳检查地址；浏览器 Cookie 和入口凭据只允许在首个同源请求发送。 */
+    InputStream fetchDownload(String url, String userAgent, String user, String pass, String cookie,
+                              java.util.function.Predicate<String> allowed) throws IOException {
+        String current = url;
+        for (int hop = 0; hop < 8; hop++) {
+            if (!allowed.test(current)) throw new IOException("下载地址未获允许");
+            boolean sameOrigin = hop == 0 && UrlKit.isSameOrigin(current, this.credentialOrigin);
+            boolean hasCookie = sameOrigin && cookie != null && !cookie.isEmpty();
+            boolean authenticated = hasCookie || (sameOrigin && user != null && !user.isEmpty());
+            HttpURLConnection connection = openConnection(current, userAgent, sameOrigin ? user : null, pass);
+            try {
+                connection.setInstanceFollowRedirects(false);
+                if (hasCookie && UrlKit.isSameOrigin(current, this.credentialOrigin)) {
+                    connection.setRequestProperty("Cookie", cookie);
+                }
+                int status = connection.getResponseCode();
+                if (status >= 200 && status < 300) {
+                    InputStream body = openBody(connection);
+                    return new java.io.FilterInputStream(body) {
+                        @Override public void close() throws IOException {
+                            try { super.close(); } finally { connection.disconnect(); }
+                        }
+                    };
+                }
+                if (authenticated || (status != 301 && status != 302 && status != 303
+                        && status != 307 && status != 308)) throw new IOException("HTTP " + status);
+                String next = connection.getHeaderField("Location");
+                if (next == null || next.isEmpty()) throw new IOException("下载跳转缺少地址");
+                current = UrlKit.normalizeResourceUrl(new URL(connection.getURL(), next).toString());
+            } catch (IOException | RuntimeException failure) {
+                connection.disconnect();
+                throw failure;
+            }
+            connection.disconnect();
+        }
+        throw new IOException("下载跳转次数过多");
     }
 
     /** 兼容旧调用方：整包读取。仅用于体积极小的请求。 */

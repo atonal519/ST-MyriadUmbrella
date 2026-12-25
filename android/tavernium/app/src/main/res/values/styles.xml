@@ -6,7 +6,7 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowFullscreen">false</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#f7f6f1</item>
-        <item name="android:navigationBarColor">#f7f6f1</item>
+        <item name="android:statusBarColor">#edeff1</item>
+        <item name="android:navigationBarColor">#edeff1</item>
     </style>
 </resources>

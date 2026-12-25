@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2026 flashsky1024
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
 package io.github.flashsky1024.tavernium;
 
 import android.content.Context;
@@ -52,11 +57,15 @@ public final class PerfLog {
         if (inited) {
             return;
         }
-        File base = context.getExternalFilesDir(null);
-        dir = base != null ? new File(base, DIR_NAME) : new File(context.getFilesDir(), DIR_NAME);
-        if (!dir.exists() && !dir.mkdirs()) {
-            android.util.Log.w("TavernKeepPerf", "cannot create log dir: " + dir);
+        try {
+            File base = context.getExternalFilesDir(null);
+            if (base != null) dir = checkedDirectory(new File(base, DIR_NAME));
+        } catch (RuntimeException ignored) {}
+        if (dir == null) {
+            try { dir = checkedDirectory(new File(context.getFilesDir(), DIR_NAME)); }
+            catch (RuntimeException ignored) {}
         }
+        if (dir == null) return;
         io = Executors.newSingleThreadExecutor(new ThreadFactory() {
             @Override
             public Thread newThread(Runnable r) {
@@ -68,6 +77,22 @@ public final class PerfLog {
         });
         inited = true;
         i("PerfLog", "init dir=" + dir.getAbsolutePath());
+    }
+
+    private static File checkedDirectory(File directory) {
+        return directory.isDirectory() || directory.mkdirs() ? directory : null;
+    }
+
+    static java.util.List<File> logFiles() {
+        java.util.List<File> files = new java.util.ArrayList<>();
+        if (dir == null) return files;
+        File latest = currentLog();
+        if (latest != null && latest.isFile()) files.add(latest);
+        for (int i = 1; i < MAX_FILES; i++) {
+            File source = new File(dir, FILE_NAME + "." + i);
+            if (source.isFile()) files.add(source);
+        }
+        return files;
     }
 
     public static boolean ready() {

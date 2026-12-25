@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2026 flashsky1024
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
 package io.github.flashsky1024.tavernium;
 
 import android.os.Build;
@@ -11,7 +16,7 @@ import android.view.WindowManager;
 final class SystemBars {
     private SystemBars() {}
 
-    static int localColor(boolean dark) { return dark ? 0xff1d1e1a : 0xfff7f6f1; }
+    static int localColor(boolean dark) { return dark ? 0xff10141b : 0xffedeff1; }
 
     static void applyLocal(Window window, boolean dark) {
         int color = localColor(dark);
@@ -19,6 +24,11 @@ final class SystemBars {
     }
 
     static void apply(Window window, boolean hideStatus, boolean hideNavigation, int statusColor, int navigationColor) {
+        apply(window, hideStatus, hideNavigation, statusColor, navigationColor, false);
+    }
+
+    static void apply(Window window, boolean hideStatus, boolean hideNavigation,
+                      int statusColor, int navigationColor, boolean edgeToEdge) {
         if (window == null) return;
         window.setStatusBarColor(statusColor);
         window.setNavigationBarColor(navigationColor);
@@ -31,7 +41,7 @@ final class SystemBars {
         int flags = decor.getSystemUiVisibility() & ~managed;
         if (Build.VERSION.SDK_INT >= 30) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            window.setDecorFitsSystemWindows(true);
+            window.setDecorFitsSystemWindows(!edgeToEdge);
             decor.setSystemUiVisibility(flags);
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
@@ -54,9 +64,56 @@ final class SystemBars {
         } else window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         if (hideNavigation) flags |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
         if (hideStatus || hideNavigation) flags |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        if (edgeToEdge) flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
         if (darkIcons(statusColor)) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
         if (Build.VERSION.SDK_INT >= 26 && darkIcons(navigationColor)) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         decor.setSystemUiVisibility(flags);
+    }
+
+    static void applyCutout(Window window, int mode) {
+        if (Build.VERSION.SDK_INT < 28 || window == null) return;
+        WindowManager.LayoutParams params = window.getAttributes();
+        int value = mode == 2 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
+                : mode == 1 && Build.VERSION.SDK_INT >= 30
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (params.layoutInDisplayCutoutMode != value) {
+            params.layoutInDisplayCutoutMode = value;
+            window.setAttributes(params);
+        }
+    }
+
+    static void applyContentInsets(View root, WindowInsets insets, boolean edge, boolean hideStatus,
+                                   boolean hideNavigation, int cutoutMode) {
+        if (!edge) {
+            root.setPadding(0, 0, 0, 0);
+            return;
+        }
+        int left, top, right, bottom;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+            left = bars.left;
+            top = hideStatus ? 0 : bars.top;
+            right = bars.right;
+            bottom = bars.bottom;
+        } else {
+            left = insets.getSystemWindowInsetLeft();
+            top = hideStatus ? 0 : insets.getSystemWindowInsetTop();
+            right = insets.getSystemWindowInsetRight();
+            bottom = insets.getSystemWindowInsetBottom();
+            if (hideNavigation && bottom <= insets.getStableInsetBottom()) bottom = 0;
+        }
+        if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+            android.view.DisplayCutout cutout = insets.getDisplayCutout();
+            if (!hideStatus) top = Math.max(top, cutout.getSafeInsetTop());
+            if (cutoutMode != 1) {
+                left = Math.max(left, cutout.getSafeInsetLeft());
+                right = Math.max(right, cutout.getSafeInsetRight());
+                bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+            }
+        }
+        root.setPadding(left, top, right, bottom);
     }
 
     /** Only four bounded byte values cross the remote bridge; CSS parsing stays in its document. */
@@ -76,7 +133,7 @@ final class SystemBars {
         if (color == null) return fallback;
         Integer foreground = parseColor(text);
         int base = foreground == null || (foreground >>> 24) == 0 ? fallback
-                : darkIcons(foreground) ? 0xff18191c : 0xfff7f6f1;
+                : darkIcons(foreground) ? 0xff18191c : 0xffedeff1;
         int alpha = color >>> 24;
         int result = 0xff000000;
         for (int shift : new int[]{16, 8, 0}) {

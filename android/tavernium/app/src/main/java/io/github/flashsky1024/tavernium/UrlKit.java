@@ -1,7 +1,13 @@
+/*
+ * Copyright (C) 2026 flashsky1024
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
 package io.github.flashsky1024.tavernium;
 
 import java.util.Locale;
 import java.net.URI;
+import java.net.URISyntaxException;
 
 /**
  * URL 相关的判定工具（纯函数）。
@@ -18,7 +24,7 @@ final class UrlKit {
     /** host（小写，不含端口）；解析不出来返回空串。 */
     static String hostOf(String url) {
         try {
-            String host = new URI(url).getHost();
+            String host = parseCompatibleUri(url).getHost();
             return host == null ? "" : host.toLowerCase(Locale.ROOT);
         } catch (Exception e) {
             return "";
@@ -46,7 +52,7 @@ final class UrlKit {
 
     static String originOf(String url) {
         try {
-            URI uri = new URI(url);
+            URI uri = parseCompatibleUri(url);
             String scheme = uri.getScheme();
             String host = uri.getHost();
             if (scheme == null || host == null || host.isEmpty() || uri.getRawUserInfo() != null) {
@@ -64,6 +70,33 @@ final class UrlKit {
             return scheme + "://" + host.toLowerCase(Locale.ROOT) + (standard ? "" : ":" + port);
         } catch (Exception e) {
             return "";
+        }
+    }
+
+    /** 直连下载使用和同源检查相同的 URL。保留已合法的转义。 */
+    static String normalizeResourceUrl(String url) {
+        try {
+            return parseCompatibleUri(url).toString();
+        } catch (Exception ignored) {
+            return url;
+        }
+    }
+
+    private static URI parseCompatibleUri(String url) throws URISyntaxException {
+        try {
+            return new URI(url);
+        } catch (URISyntaxException invalid) {
+            int separator = url.indexOf("://");
+            if (separator < 0) throw invalid;
+            int suffix = separator + 3;
+            while (suffix < url.length() && "/?#".indexOf(url.charAt(suffix)) < 0) {
+                suffix++;
+            }
+            // 只转义资源路径和查询中的原样字符，协议和 authority 仍由 URI 校验。
+            String escaped = url.substring(suffix).replace(" ", "%20")
+                    .replace("[", "%5B").replace("]", "%5D")
+                    .replace("{", "%7B").replace("}", "%7D").replace("|", "%7C");
+            return new URI(url.substring(0, suffix) + escaped);
         }
     }
 

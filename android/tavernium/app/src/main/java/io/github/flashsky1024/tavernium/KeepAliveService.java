@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2026 flashsky1024
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
 package io.github.flashsky1024.tavernium;
 
 import android.app.Notification;
@@ -47,6 +52,7 @@ public class KeepAliveService extends Service {
     public void onCreate() {
         super.onCreate();
         startForegroundWithNotification();
+        PerfLog.i("KeepAlive", "foreground service started");
     }
 
     private void startForegroundWithNotification() {
@@ -114,6 +120,7 @@ public class KeepAliveService extends Service {
 
     @Override
     public void onDestroy() {
+        PerfLog.i("KeepAlive", "service stopped requested=" + this.stopRequested);
         if (!this.stopRequested) {
             restartSelf();
         }

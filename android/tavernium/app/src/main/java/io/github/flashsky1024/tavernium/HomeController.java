@@ -26,6 +26,8 @@ final class HomeController {
     interface Host {
         void clearHttpAuthentication(); void connectionChanged(); void enterBrowser();
         void closeBrowser(); boolean browserOpen();
+        boolean browserCanGoBack(); void browserGoBack();
+        void networkPolicyChanged();
         void settingsChanged(String key); void clearConnection(boolean delete, Runnable completed);
         void clearLegacyCache(); void openSystemPermission(String target);
         void exportLog(); void pickImage(String target);
@@ -38,9 +40,8 @@ final class HomeController {
     private final Activity activity;
     private final SharedPreferences prefs;
     private final Host host;
+    private final NetworkSettings network;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    /** Card browsing must not wait behind the four status/plugin requests. */
-    private final ExecutorService libraryIo = Executors.newSingleThreadExecutor();
     private final SessionClient client;
     private final LocalAppearance appearance;
     private final ServerPluginApi pluginApi = new ServerPluginApi();
@@ -53,11 +54,12 @@ final class HomeController {
     private boolean uiReady;
     private android.app.Dialog updateDialog;
 
-    private String csrf = "";
-    private String csrfOrigin = "";
+    private volatile String csrf = "";
+    private volatile String csrfOrigin = "";
 
     HomeController(Activity activity, SharedPreferences prefs, Host host, LocalAppearance appearance) {
         this.activity=activity; this.prefs=prefs; this.host=host; this.appearance=appearance;
+        this.network=new NetworkSettings(prefs);
         CookieManager jar=CookieManager.getInstance(); jar.setAcceptCookie(true);
         this.client=new SessionClient(new SessionClient.Cookies(){
             public String get(String url){return jar.getCookie(url);}
@@ -70,7 +72,7 @@ final class HomeController {
                 jar.flush();
             }
         },(method,path,status)->PerfLog.i("HomeRequest",method+" "+path+" HTTP "+status),
-                bytes -> android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP));
+                bytes -> android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP), network::allows);
     }
     WebView create() {
         if(view!=null) return view;
@@ -95,9 +97,14 @@ final class HomeController {
         if(view.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)view.getParent()).removeView(view);
         view.destroy();view=null;
     }
-    void dispose(){destroyView();io.shutdown();libraryIo.shutdown();}
+    void dispose(){destroyView();io.shutdown();}
     void back(Runnable finish){if(view==null){finish.run();return;}view.evaluateJavascript("window.BainiaoApp && window.BainiaoApp.back()",value->{if(!"true".equals(value))finish.run();});}
     void stateChanged(){if(view!=null)view.evaluateJavascript("window.BainiaoApp && window.BainiaoApp.stateChanged("+state()+")",null);}
+    void invalidateSession() {
+        csrf = "";
+        csrfOrigin = "";
+        pluginApi.clear();
+    }
     void themesReady(){if(view!=null)view.evaluateJavascript("window.BainiaoApp && window.BainiaoApp.themesReady()",null);}
     void updateChanged(JSONObject value){
         appUpdate=value;
@@ -163,9 +170,18 @@ final class HomeController {
             ConnectionSettings.Saved connection = ConnectionSettings.read(prefs);
             value.put("url",connection.url);
             value.put("browserOpen",host.browserOpen());
+            value.put("browserCanGoBack",host.browserCanGoBack());
             value.put("username",connection.username);
             value.put("password",connection.password);
             value.put("version",BuildConfig.VERSION_NAME);
+            value.put("connectionAllowed", network.allows(connection.url));
+            value.put("openExternal", network.openExternal());
+            value.put("allowCgnat", network.allowCgnat());
+            value.put("trustedHttp", new JSONArray(network.trustedHttp()));
+            value.put("defaultLoginHosts", new JSONArray(new java.util.TreeSet<>(NavigationPolicy.DEFAULT_LOGIN_HOSTS)));
+            value.put("loginHosts", new JSONArray(network.loginHosts()));
+            value.put("cutoutMode", prefs.getInt("cutout_mode", 0));
+            value.put("cutoutAvailable", android.os.Build.VERSION.SDK_INT >= 28);
             value.put("appUpdateCheck",appUpdateCheck);
             value.put("overlayOnly",overlayOnly);
             value.put("hostVisible",hostVisible&&!overlayOnly);
@@ -198,23 +214,14 @@ final class HomeController {
             if(!"https".equals(uri.getScheme())||!"bainiao.local".equals(uri.getHost()))return empty(403);
             String path=uri.getPath();
             if("/loading-animation.gif".equals(path))return new WebResourceResponse("image/gif",null,appearance.openLoadingAnimation());
-            if("/cover".equals(path)){
-                String avatar=uri.getQueryParameter("avatar");
-                if(avatar==null||avatar.isEmpty())return empty(404);
-                Snapshot snapshot=new Snapshot(prefs);
-                SessionClient.StreamResponse response=client.requestStream(snapshot.url,snapshot.user,snapshot.password,"GET","/characters/"+Uri.encode(avatar),null,null);
-                String mime=response.contentType==null?"image/png":response.contentType.split(";")[0];
-                try{return new WebResourceResponse(mime,null,response.status,response.status==200?"OK":"Image unavailable",Collections.emptyMap(),response.body);}
-                catch(RuntimeException error){response.close();throw error;}
-            }
             if(path!=null&&path.startsWith("/image/")){
                 String target=path.substring(7);if(!target.equals("ball")&&!target.equals("shortcut"))return empty(404);
                 return new WebResourceResponse("image/png",null,new FileInputStream(appearance.image(target)));
             }
-            String name="/home.html".equals(path)?"home.html":"/home.css".equals(path)?"home.css":"/home.js".equals(path)?"home.js":"/rain-glass.js".equals(path)?"rain-glass.js":"/rain-background.webp".equals(path)?"rain-background.webp":"/icon-stone.png".equals(path)?"icon-stone.png":"/icon-bluebird.jpg".equals(path)?"icon-bluebird.jpg":"/icon-redbird.jpg".equals(path)?"icon-redbird.jpg":"/LICENSE.txt".equals(path)?"LICENSE.txt":"/ASSET-LICENSES.txt".equals(path)?"ASSET-LICENSES.txt":null;
+            String name="/home.html".equals(path)?"home.html":"/home.css".equals(path)?"home.css":"/home.js".equals(path)?"home.js":"/icon-stone.png".equals(path)?"icon-stone.png":"/icon-bluebird.jpg".equals(path)?"icon-bluebird.jpg":"/icon-redbird.jpg".equals(path)?"icon-redbird.jpg":"/LICENSE.txt".equals(path)?"LICENSE.txt":"/ASSET-LICENSES.txt".equals(path)?"ASSET-LICENSES.txt":null;
             if(name==null)return empty(404);
-            String mime=name.endsWith("png")?"image/png":name.endsWith("jpg")?"image/jpeg":name.endsWith("webp")?"image/webp":name.endsWith("css")?"text/css":name.endsWith("js")?"text/javascript":name.endsWith("txt")?"text/plain":"text/html";
-            return new WebResourceResponse(mime,name.endsWith("png")||name.endsWith("jpg")||name.endsWith("webp")?null:"UTF-8",activity.getAssets().open("bainiao/"+name));
+            String mime=name.endsWith("png")?"image/png":name.endsWith("jpg")?"image/jpeg":name.endsWith("css")?"text/css":name.endsWith("js")?"text/javascript":name.endsWith("txt")?"text/plain":"text/html";
+            return new WebResourceResponse(mime,name.endsWith("png")||name.endsWith("jpg")?null:"UTF-8",activity.getAssets().open("bainiao/"+name));
         }catch(Exception e){PerfLog.w("HomeRequest","asset failed path="+uri.getPath());return empty(404);}
     }
     private WebResourceResponse empty(int status){return new WebResourceResponse("text/plain","UTF-8",status,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
@@ -249,24 +256,31 @@ final class HomeController {
                 }
                 case "appUpdateAction":host.appUpdateAction(data.getString("operation"));reply(id,new JSONObject(),null);return;
                 case "saveConnection":{
-                    ConnectionSettings.Saved before=ConnectionSettings.read(prefs);
                     String url=data.getString("url").trim();
-                    if(!UrlKit.isAllowedServerUrl(url)||Uri.parse(url).getUserInfo()!=null)throw new Exception("请填写完整的 http:// 或 https:// 酒馆地址；公网地址请使用 https://。");
+                    if (!network.allows(url)) {
+                        String untrusted = NavigationPolicy.trustableOrigin(url);
+                        if (untrusted.isEmpty()) throw new IllegalArgumentException("请填写有效的酒馆地址。");
+                        if (!data.optBoolean("trustHttp")) {
+                            reply(id, new JSONObject().put("requiresHttpTrust", untrusted), null);
+                            return;
+                        }
+                        network.changeEntry(false, untrusted, false);
+                    }
                     String username=data.getString("username");String password=data.getString("password");
                     if(ConnectionSettings.save(prefs,url,username,password,host::clearHttpAuthentication)){
-                        pluginApi.clear();
-                        if(!before.url.equals(url)||!before.username.equals(username)||!before.password.equals(password))host.connectionChanged();
+                        invalidateSession();
+                        host.connectionChanged();
                         PerfLog.i("Home","connection settings saved");
                     }
-                    reply(id,new JSONObject().put("url",url).put("username",username).put("password",password),null);return;
+                    reply(id,state(),null);return;
                 }
                 case "saveAddress":{
                     String url=data.getString("url").trim();
-                    if(!UrlKit.isAllowedServerUrl(url)||Uri.parse(url).getUserInfo()!=null)throw new Exception("请先编辑有效的酒馆地址。");
+                    if (!network.allows(url)) throw new IllegalArgumentException("请先在网络与账号中允许此连接。");
                     ConnectionSettings.Saved saved=ConnectionSettings.read(prefs);
                     if(ConnectionSettings.save(prefs,url,saved.username,saved.password,host::clearHttpAuthentication)){
-                        pluginApi.clear();
-                        if(!saved.url.equals(url))host.connectionChanged();
+                        invalidateSession();
+                        host.connectionChanged();
                     }
                     reply(id,new JSONObject().put("url",url),null);return;
                 }
@@ -278,12 +292,19 @@ final class HomeController {
                     }else if(operation.equals("logout")||operation.equals("delete")){
                         host.clearConnection(operation.equals("delete"),()->{
                             // CSRF belongs to the Cookie session just cleared by the host.
-                            csrf="";csrfOrigin="";
-                            pluginApi.clear();
+                            invalidateSession();
                             if(operation.equals("logout")||operation.equals("delete"))host.connectionChanged();
                             reply(id,state(),null);
                         });
                     }else throw new Exception("请选择连接操作。");
+                    return;
+                }
+                case "networkEntry":{
+                    String type=data.getString("type");
+                    if (!type.equals("login") && !type.equals("http")) throw new IllegalArgumentException("请选择地址类型。");
+                    network.changeEntry(type.equals("login"), data.getString("value"), data.getBoolean("remove"));
+                    host.networkPolicyChanged();
+                    reply(id,state(),null);
                     return;
                 }
                 case "diagnostic":{
@@ -292,6 +313,7 @@ final class HomeController {
                         String text;
                         if(kind.equals("log")){PerfLog.flushAndWait();text=PerfLog.tail(32*1024);}
                         else if(kind.equals("report"))text=PerfMonitor.report();
+                        else if(kind.equals("crashes"))text=crashHistory();
                         else throw new Exception("请选择诊断内容。");
                         replyTo(destination,id,new JSONObject().put("text",text),null);
                     }catch(Exception error){replyTo(destination,id,null,"诊断读取失败，请稍后重试。");}});return;
@@ -303,6 +325,7 @@ final class HomeController {
                 case "setting":applySetting(data);host.settingsChanged(data.getString("key"));reply(id,state(),null);return;
                 case "enter":reply(id,new JSONObject(),null);host.enterBrowser();return;
                 case "closeBrowser":host.closeBrowser();reply(id,state(),null);return;
+                case "browserGoBack":host.browserGoBack();reply(id,state(),null);return;
                 case "systemPermission":host.openSystemPermission(data.getString("target"));reply(id,new JSONObject(),null);return;
                 case "exportLog":host.exportLog();reply(id,new JSONObject(),null);return;
                 case "pickImage":host.pickImage(data.getString("target"));reply(id,new JSONObject(),null);return;
@@ -312,15 +335,21 @@ final class HomeController {
             final Snapshot snapshot=new Snapshot(prefs);
             final WebView destination=view;
             if(snapshot.url.isEmpty())throw new Exception("请先保存酒馆地址。");
-            ExecutorService executor = (action.equals("characters") || action.equals("character")) ? libraryIo : io;
-            executor.execute(()->{
+            io.execute(()->{
                 try{Object value=network(action,data,snapshot);replyTo(destination,id,value,null);}
                 catch(Exception e){PerfLog.w("HomeRequest",action+" failed (no response content logged)");replyTo(destination,id,null,e.getMessage()==null?"连接失败，请检查酒馆地址和网络后重试。":e.getMessage());}
             });
         }catch(Exception e){reply(id,null,e.getMessage());}
     }
     private void applySetting(JSONObject data)throws Exception{
-        String key=data.getString("key");SharedPreferences.Editor edit=prefs.edit();
+        String key=data.getString("key");
+        if (key.equals("openExternal") || key.equals("allowCgnat")) {
+            if (key.equals("openExternal")) network.setOpenExternal(data.getBoolean("value"));
+            else network.setAllowCgnat(data.getBoolean("value"));
+            host.networkPolicyChanged();
+            return;
+        }
+        SharedPreferences.Editor edit=prefs.edit();
         switch(key){
             case "themeLinkage":edit.putBoolean("theme_linkage",data.getBoolean("value"));break;
             case "lightTheme":edit.putString("theme_light",data.getString("value"));break;
@@ -336,6 +365,11 @@ final class HomeController {
             case "keepalive":edit.putBoolean("pause_in_background",!data.getBoolean("value"));break;
             case "keepScreenOn":edit.putBoolean("keep_screen_on",data.getBoolean("value"));break;
             case "showStatusBar":edit.putBoolean("show_status_bar",data.getBoolean("value"));break;
+            case "cutoutMode":{
+                int value=data.getInt("value");
+                if(value<0||value>2)throw new IllegalArgumentException("请选择有效的挖孔屏布局。");
+                edit.putInt("cutout_mode",value);break;
+            }
             case "ballEnabled":{
                 boolean enabled=data.getBoolean("value");
                 if(enabled&&!appearance.overlayAllowed()){appearance.askOverlayPermission();throw new Exception("请允许千机伞显示在其他应用上层，返回后再次开启悬浮球。");}
@@ -370,8 +404,6 @@ final class HomeController {
             }
             case "plugins":ensureCsrf(snapshot);return json(snapshot,"POST",pluginApi.listPath(snapshot.url),new JSONObject(),true);
             case "updatePlugin":ensureCsrf(snapshot);return json(snapshot,"POST",pluginApi.updatePath(snapshot.url),new JSONObject().put("directory",data.getString("directory")),true);
-            case "characters":ensureCsrf(snapshot);return projectCards(json(snapshot,"POST","/api/characters/all",new JSONObject(),false));
-            case "character":ensureCsrf(snapshot);return projectCard(json(snapshot,"POST","/api/characters/get",new JSONObject().put("avatar_url",data.getString("avatar")),false));
             default:throw new Exception("此操作暂不可用。");
         }
     }
@@ -381,29 +413,6 @@ final class HomeController {
         if(!(value instanceof JSONObject)||((JSONObject)value).optString("token").isEmpty())throw new Exception("无法读取登录会话，请先进入酒馆登录，再回首页检查。");
         csrf=((JSONObject)value).getString("token");csrfOrigin=snapshot.url;
     }
-    /** Only fields consumed by the local card list/detail cross the JS bridge. */
-    private static Object projectCards(Object value) throws Exception {
-        if (value instanceof JSONArray) {
-            JSONArray source=(JSONArray)value, result=new JSONArray();
-            for(int i=0;i<source.length();i++)result.put(projectCard(source.opt(i)));
-            return result;
-        }
-        return value;
-    }
-    private static Object projectCard(Object value) throws Exception {
-        if (!(value instanceof JSONObject)) return value;
-        JSONObject source=(JSONObject)value, result=new JSONObject();
-        copy(source,result,"avatar");copy(source,result,"name");copy(source,result,"tags");copy(source,result,"shallow");copy(source,result,"creator");
-        Object data=source.opt("data");
-        if (data instanceof JSONObject) {
-            JSONObject compact=new JSONObject();
-            for(String key:new String[]{"name","description","personality","scenario","first_mes","alternate_greetings"})copy((JSONObject)data,compact,key);
-            result.put("data",compact);
-        } else if (data != null && data != JSONObject.NULL) result.put("data",data);
-        for(String key:new String[]{"description","personality","scenario","first_mes","alternate_greetings"})copy(source,result,key);
-        return result;
-    }
-    private static void copy(JSONObject source,JSONObject target,String key){if(source.has(key))try{target.put(key,source.get(key));}catch(Exception ignored){}}
     private Object json(Snapshot snapshot,String method,String path,JSONObject body,boolean admin)throws Exception{
         SessionClient.Response response;
         try{response=client.request(snapshot.url,snapshot.user,snapshot.password,method,path,body==null?null:body.toString(),body==null?null:csrf);}
@@ -425,6 +434,21 @@ final class HomeController {
             PerfLog.i("HomeRequest",path+" parsed");return value;
         }catch(Exception e){throw new Exception("酒馆返回了登录页或无法读取的内容，请先进入酒馆检查登录。");}
     }
+    private String crashHistory() throws java.io.IOException {
+        StringBuilder history = new StringBuilder();
+        byte[] buffer = new byte[8 * 1024];
+        for (File crash : CrashReporter.recentCrashFiles(activity, 5)) {
+            if (history.length() >= 48 * 1024) break;
+            history.append(crash.getName()).append('\n');
+            try (InputStream input = new FileInputStream(crash)) {
+                int read = input.read(buffer);
+                if (read > 0) history.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
+            }
+            history.append('\n');
+        }
+        return history.toString();
+    }
+
     private void reply(int id,Object value,String error){ replyTo(view,id,value,error); }
     private void replyTo(WebView destination,int id,Object value,String error){
         activity.runOnUiThread(()->{

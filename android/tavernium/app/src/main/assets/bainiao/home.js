@@ -1,14 +1,20 @@
 (() => {
  'use strict';
  const root=document.getElementById('bn-home-preview'), get=id=>document.getElementById(id);
- const pending=new Map();let nextId=0,state={},cards=[],cardsSourceKey='',cardsLoaded=false,currentView='home',editDirty=false,currentDetail=null,coverObserver=null;
+ const pending=new Map();let nextId=0,state={},currentView='home',editDirty=false;
  const names={ink:'墨伞',stone:'白鳥',moss:'青伞',bluebird:'蓝翼',redbird:'剪纸'};
  let updateActionBusy=false,updateOperation='',updateNotice=false,homeStatusStarted=false;
  let statusRequest=null;
  let themeList={open:false,ready:false,options:[]},themeRead=0;
  const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
  const systemTheme=window.matchMedia('(prefers-color-scheme: dark)');
- systemTheme.addEventListener('change',()=>{if(typeof state.dark!=='boolean')bainiaoRainGlass.render(systemTheme.matches);});
+ function applyHomeTheme(){
+  const dark=typeof state.dark==='boolean'?state.dark:systemTheme.matches;
+  root.dataset.theme=dark?'dark':'light';
+  document.documentElement.style.colorScheme=root.dataset.theme;
+ }
+ applyHomeTheme();
+ systemTheme.addEventListener('change',applyHomeTheme);
  /* Heading and action SVGs: Lucide, https://github.com/lucide-icons/lucide/tree/main/icons
     Umbrella presets use the same official Lucide geometry; the approved dove preset is a local PNG.
 ISC License
@@ -58,7 +64,6 @@ SOFTWARE.
  */
  const iconNodes={
   "umbrella": "<path d=\"M12 13v7a2 2 0 0 0 4 0\" /><path d=\"M12 2v2\" /><path d=\"M20.992 13a1 1 0 0 0 .97-1.274 10.284 10.284 0 0 0-19.923 0A1 1 0 0 0 3 13z\" />",
-  "arrow-right": "<path d=\"M5 12h14\" /><path d=\"m12 5 7 7-7 7\" />",
   "arrow-up-right": "<path d=\"M7 7h10v10\" /><path d=\"M7 17 17 7\" />",
   "x": "<path d=\"M18 6 6 18\" /><path d=\"m6 6 12 12\" />",
   "book-open": "<path d=\"M12 5v16\" /><path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\" />",
@@ -67,7 +72,6 @@ SOFTWARE.
   "house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />",
   "image-plus": "<path d=\"M16 5h6\" /><path d=\"M19 2v6\" /><path d=\"M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5\" /><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\" /><circle cx=\"9\" cy=\"9\" r=\"2\" />",
   "pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /><path d=\"m15 5 4 4\" />",
-  "refresh-cw": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /><path d=\"M21 3v5h-5\" /><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /><path d=\"M8 16H3v5\" />",
   "server": "<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\" /><rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\" /><line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\" /><line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\" />",
   "settings": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /><circle cx=\"12\" cy=\"12\" r=\"3\" />",
   "sliders-horizontal": "<path d=\"M10 5H3\" /><path d=\"M12 19H3\" /><path d=\"M14 3v4\" /><path d=\"M16 17v4\" /><path d=\"M21 12h-9\" /><path d=\"M21 19h-5\" /><path d=\"M21 5h-7\" /><path d=\"M8 10v4\" /><path d=\"M8 12H3\" />"
@@ -83,41 +87,93 @@ SOFTWARE.
  });}
  function feedback(text,error=false){get('bn-feedback').textContent=text;get('bn-feedback').hidden=!text;get('bn-feedback').classList.toggle('bn-feedback-error',error);}
  function act(fn){return async event=>{try{await fn(event);}catch(error){if(get('bn-connection-dialog').open){get('bn-connection-error').textContent=error.message;get('bn-connection-error').hidden=false;}else feedback(error.message,true);}};}
- function closeEdit(){get('bn-connection-dialog').close();editDirty=false;}
+ function resetHttpConfirmation(){get('bn-http-confirm').hidden=true;get('bn-http-check').checked=false;}
+ function closeEdit(){get('bn-connection-dialog').close();editDirty=false;resetHttpConfirmation();}
  function fillEdit(){get('bn-edit-url').value=state.url||'';get('bn-username').value=state.username||'';get('bn-password').value=state.password||'';}
- function openEdit(){editDirty=false;fillEdit();get('bn-connection-error').hidden=true;get('bn-connection-dialog').showModal();}
+ function openEdit(){editDirty=false;resetHttpConfirmation();fillEdit();get('bn-connection-error').hidden=true;get('bn-connection-dialog').showModal();}
  function setConnectionStatus(kind,text){
   const status=get('bn-connection-status'),refresh=get('bn-status-refresh');status.textContent=text;status.dataset.state=kind;
   root.querySelector('.bn-connection').dataset.state=kind;refresh.disabled=kind==='checking';refresh.setAttribute('aria-busy',String(kind==='checking'));
   refresh.setAttribute('aria-label',text+'，'+(state.url?'刷新酒馆和插件状态':'添加酒馆地址'));refresh.title=state.url?'点击刷新酒馆和插件状态':'添加酒馆地址';
  }
  function resetStatus(){statusRequest=null;setConnectionStatus('idle',state.url?'待检查':'未设置');get('bn-plugin-list').replaceChildren();get('bn-plugin-list').append(Object.assign(document.createElement('p'),{className:'bn-inline-note',textContent:state.url?'点击上方状态可刷新插件信息。':'添加连接后自动读取插件状态。'}));get('bn-plugin-message').hidden=true;}
- function showView(view){
-  if(currentView==='library'&&view!=='library'){closeDetail();clearCoverObserver();get('bn-detail-content').replaceChildren();}
-  currentView=view;root.dataset.view=view;get('bn-home').hidden=view!=='home';get('bn-system-page').hidden=view!=='system';get('bn-library-page').hidden=view!=='library';bainiaoRainGlass.sync();feedback('');updateLoadingPreview();window.scrollTo(0,0);
-  if(view==='home')refreshThemes();
+ const pages = ['system', 'network', 'display', 'guide'];
+ function showView(view) {
+  currentView = view;
+  root.dataset.view = view;
+  get('bn-home').hidden = view !== 'home';
+  for (const page of pages) get('bn-' + page + '-page').hidden = view !== page;
+  feedback('');
+  updateLoadingPreview();
+  window.scrollTo(0, 0);
+  if (view === 'home') refreshThemes();
  }
- window.BainiaoApp={ready:false,resolve(id,result){const task=pending.get(id);if(!task)return;pending.delete(id);result.ok?task.resolve(result.value):task.reject(new Error(result.error||'操作未完成，请重试。'));},back(){
-  if(get('bn-update-dialog').open){closeUpdate();return true;}
-  if(get('bn-connection-dialog').open){closeEdit();return true;}
-  if(!get('bn-card-detail').hidden){closeDetail();return true;}
-  if(currentView!=='home'){showView('home');return true;}return false;
- },updateChanged(value){state.appUpdate=value;updateActionBusy=false;renderUpdate();},stateChanged(value){if(value.browserOpen===false&&state.browserOpen===true){cards=[];cardsLoaded=false;cardsSourceKey='';get('bn-cards').replaceChildren();themeRead++;themeList={open:false,ready:false,options:[]};}state={...state,...value};render();},setVisible(visible){state.hostVisible=visible;root.dataset.hostVisible=visible&&!state.overlayOnly?'true':'false';ensureHomeStatus();updateLoadingPreview();bainiaoRainGlass.sync();if(visible&&window.BainiaoApp.ready&&!state.overlayOnly)refreshThemes();},themesReady(){if(currentView==='home'&&state.hostVisible!==false&&!state.overlayOnly)refreshThemes();},presentUpdate(overlayOnly,notice){setUpdateMode(overlayOnly);if(!get('bn-update-dialog').open){updateNotice=notice;openUpdate();}},endUpdatePresentation(){get('bn-update-dialog').close();setUpdateMode(false);}};
+
+ window.BainiaoApp = {
+  ready: false,
+  resolve(id, result) {
+   const task = pending.get(id);
+   if (!task) return;
+   pending.delete(id);
+   if (result.ok) task.resolve(result.value);
+   else task.reject(new Error(result.error || '操作未完成，请重试。'));
+  },
+  back() {
+   if (get('bn-update-dialog').open) closeUpdate();
+   else if (get('bn-connection-dialog').open) closeEdit();
+   else if (currentView !== 'home') showView(currentView === 'guide' ? 'system' : 'home');
+   else return false;
+   return true;
+  },
+  updateChanged(value) {
+   state.appUpdate = value;
+   updateActionBusy = false;
+   renderUpdate();
+  },
+  stateChanged(value) {
+   if (value.browserOpen === false && state.browserOpen === true) {
+    themeRead++;
+    themeList = {open:false, ready:false, options:[]};
+   }
+   state = {...state, ...value};
+   render();
+  },
+  setVisible(visible) {
+   state.hostVisible = visible;
+   root.dataset.hostVisible = String(visible && !state.overlayOnly);
+   ensureHomeStatus();
+   updateLoadingPreview();
+   if (visible && window.BainiaoApp.ready && !state.overlayOnly) refreshThemes();
+  },
+  themesReady() {
+   if (currentView === 'home' && state.hostVisible !== false && !state.overlayOnly) refreshThemes();
+  },
+  presentUpdate(overlayOnly, notice) {
+   setUpdateMode(overlayOnly);
+   if (!get('bn-update-dialog').open) {
+    updateNotice = notice;
+    openUpdate();
+   }
+  },
+  endUpdatePresentation() {
+   get('bn-update-dialog').close();
+   setUpdateMode(false);
+  },
+ };
  function ensureHomeStatus(){
   if(!homeStatusStarted&&window.BainiaoApp.ready&&!state.overlayOnly&&state.hostVisible!==false&&state.url){homeStatusStarted=true;act(refreshStatus)();}
  }
  function setUpdateMode(overlayOnly){
   state.overlayOnly=overlayOnly;document.documentElement.dataset.updateOnly=String(overlayOnly);
   root.dataset.hostVisible=state.hostVisible!==false&&!overlayOnly?'true':'false';
-  document.documentElement.style.backgroundColor=overlayOnly?'transparent':state.dark?'#1d1e1a':'#f7f6f1';
-  updateLoadingPreview();bainiaoRainGlass.sync();ensureHomeStatus();
+  updateLoadingPreview();ensureHomeStatus();
  }
  function render(){
+  applyHomeTheme();
   setUpdateMode(state.overlayOnly===true);
 
+  get('bn-browser-back').hidden=state.browserCanGoBack!==true;
   get('bn-url').value=state.url||'';if(get('bn-connection-dialog').open&&!editDirty)fillEdit();
-  if(typeof state.dark==='boolean'){root.dataset.theme=state.dark?'dark':'light';document.documentElement.style.colorScheme=state.dark?'dark':'light';document.documentElement.style.backgroundColor=state.overlayOnly?'transparent':state.dark?'#1d1e1a':'#f7f6f1';}
-  bainiaoRainGlass.render(typeof state.dark==='boolean'?state.dark:systemTheme.matches);
   for(const [id,key,defaultValue] of [['bn-keepalive','keepalive',true],['bn-screen-on','keepScreenOn',true],['bn-status-bar','showStatusBar',true],['bn-reply-notifications','replyNotifications',false],['bn-ball-enabled','ballEnabled',false],['bn-perf-monitor','perfMonitor',false],['bn-verbose-log','verboseLog',false]])get(id).checked=typeof state[key]==='boolean'?state[key]:defaultValue;
   const browserOpen=state.browserOpen===true,closeButton=get('bn-close-browser'),closeBusy=closeButton.dataset.busy==='true';get('bn-enter-label').textContent=browserOpen?'返回酒馆':'进入酒馆';closeButton.disabled=!browserOpen||closeBusy;closeButton.setAttribute('aria-busy',String(closeBusy));
   get('bn-ball-size').value=state.ballSize||48;get('bn-size-value').textContent=(state.ballSize||48)+' px';get('bn-ball-opacity').value=state.ballOpacity||90;get('bn-opacity-value').textContent=(state.ballOpacity||90)+'%';get('bn-ball-position').value=state.ballPosition||'right-bottom';
@@ -127,7 +183,30 @@ SOFTWARE.
   get('bn-frame-summary').textContent=state.frameRate?state.frameRate+' fps':'跟随系统';get('bn-idle-summary').textContent=['关闭','普通','防烧屏'][state.idleMode||0];get('bn-version').textContent=state.version||'';get('bn-app-update-version').textContent=state.version?'v'+state.version:'';
   root.querySelectorAll('[data-frame]').forEach(el=>el.setAttribute('aria-pressed',String(Number(el.dataset.frame)===(state.frameRate||0))));root.querySelectorAll('[data-idle]').forEach(el=>el.setAttribute('aria-pressed',String(Number(el.dataset.idle)===(state.idleMode||0))));
   get('bn-loading-animation-description').textContent=state.loadingAnimationCustom?'自定义 GIF':'小鸽子';get('bn-loading-animation-reset').disabled=!state.loadingAnimationCustom;updateLoadingPreview();
-  renderThemes();renderUpdate();iconize();
+  renderNetwork();renderThemes();renderUpdate();iconize();
+ }
+ function renderNetwork(){
+  get('bn-open-external').checked=state.openExternal!==false;
+  get('bn-cgnat').checked=state.allowCgnat!==false;
+  get('bn-login-defaults').textContent=(state.defaultLoginHosts||[]).join('、');
+  renderNetworkEntries('bn-login-items','login',state.loginHosts||[]);
+  renderNetworkEntries('bn-trusted-items','http',state.trustedHttp||[]);
+  get('bn-cutout-settings').hidden=state.cutoutAvailable!==true;
+  root.querySelectorAll('[data-cutout]').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.cutout)===(state.cutoutMode||0))));
+ }
+ function renderNetworkEntries(id,type,values){
+  const list=get(id);list.replaceChildren();
+  for(const value of values){
+   const row=Object.assign(document.createElement('div'),{className:'bn-network-entry'});
+   const text=Object.assign(document.createElement('span'),{textContent:value});
+   const remove=Object.assign(document.createElement('button'),{type:'button',textContent:'移除'});
+   remove.setAttribute('aria-label','移除 '+value);
+   remove.onclick=act(()=>changeNetworkEntry(type,value,true));
+   row.append(text,remove);list.append(row);
+  }
+ }
+ async function changeNetworkEntry(type,value,remove){
+  state={...state,...await request('networkEntry',{type,value,remove})};render();
  }
  function renderThemes(){
   get('bn-theme-follow').checked=state.themeLinkage===true;get('bn-theme-summary').textContent=state.themeLinkage?'跟随系统':'未开启';
@@ -214,16 +293,58 @@ SOFTWARE.
  get('bn-loading-animation-upload').onclick=act(()=>request('pickImage',{target:'loading'}));
  get('bn-loading-animation-reset').onclick=act(async()=>{state={...state,...await request('resetLoadingAnimation')};render();feedback('已恢复默认小鸽子');});
  get('bn-connection-edit').onclick=openEdit;get('bn-connection-cancel').onclick=closeEdit;get('bn-connection-dialog').addEventListener('cancel',()=>{editDirty=false;});
- for(const id of ['bn-edit-url','bn-username','bn-password'])get(id).oninput=()=>{editDirty=true;};
+ for(const id of ['bn-edit-url','bn-username','bn-password'])get(id).oninput=()=>{editDirty=true;if(id==='bn-edit-url')resetHttpConfirmation();};
  get('bn-connection-form').onsubmit=act(async event=>{
   event.preventDefault();const url=get('bn-edit-url').value.trim();
   try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol)||!parsed.hostname||parsed.username||parsed.password)throw Error();}catch{throw new Error('请填写完整的 http:// 或 https:// 酒馆地址。');}
-  const saved=await request('saveConnection',{url,username:get('bn-username').value,password:get('bn-password').value});state={...state,...saved};cards=[];cardsLoaded=false;cardsSourceKey='';get('bn-cards').replaceChildren();editDirty=false;render();closeEdit();resetStatus();feedback('连接已保存');act(refreshStatus)();
+  const saved=await request('saveConnection',{url,username:get('bn-username').value,password:get('bn-password').value,trustHttp:get('bn-http-check').checked});
+  if(saved.requiresHttpTrust){
+   get('bn-http-message').textContent='允许通过明文 HTTP 连接 '+saved.requiresHttpTrust;
+   get('bn-http-confirm').hidden=false;get('bn-http-check').focus();return;
+  }
+  state={...state,...saved};editDirty=false;render();closeEdit();resetStatus();feedback('连接已保存');act(refreshStatus)();
  });
- async function connectionAction(operation){const value=await request('connectionAction',{operation});state={...state,...value};if(operation==='logout'||operation==='delete'){cards=[];cardsLoaded=false;cardsSourceKey='';get('bn-cards').replaceChildren();}editDirty=false;render();fillEdit();get('bn-connection-error').hidden=true;resetStatus();if(operation==='delete'){closeEdit();feedback('本机链接已删除');}else if(operation==='logout')feedback('已退出酒馆登录');else feedback('网页缓存已清空');}
- get('bn-logout').onclick=act(()=>connectionAction('logout'));get('bn-delete-connection').onclick=act(()=>connectionAction('delete'));get('bn-clear-cache').onclick=act(async()=>{await request('connectionAction',{operation:'cache'});get('bn-connection-error').textContent='网页缓存已清空，登录保留。';get('bn-connection-error').hidden=false;});
- async function saveHomeAddress(){if(!state.url){openEdit();return false;}await request('saveAddress',{url:get('bn-url').value});return true;}
- get('bn-enter').onclick=act(async()=>{if(await saveHomeAddress()){const value=await request('enter');state={...state,...value};render();}});get('bn-close-browser').onclick=act(async()=>{const button=get('bn-close-browser');if(button.dataset.busy==='true'||button.disabled)return;button.dataset.busy='true';render();try{const value=await request('closeBrowser');state={...state,...value};cards=[];cardsLoaded=false;cardsSourceKey='';get('bn-cards').replaceChildren();feedback('酒馆页面已关闭');}finally{delete button.dataset.busy;render();}});
+ async function connectionAction(operation) {
+  const value = await request('connectionAction', {operation});
+  state = {...state, ...value};
+  editDirty = false;
+  render();
+  fillEdit();
+  get('bn-connection-error').hidden = true;
+  resetStatus();
+  if (operation === 'delete') {
+   closeEdit();
+   feedback('本机链接已删除');
+  } else feedback('已退出酒馆登录');
+ }
+ get('bn-logout').onclick = act(() => connectionAction('logout'));
+ get('bn-delete-connection').onclick = act(() => connectionAction('delete'));
+ get('bn-clear-cache').onclick = act(async () => {
+  await request('connectionAction', {operation:'cache'});
+  get('bn-connection-error').textContent = '网页缓存已清空，登录保留。';
+  get('bn-connection-error').hidden = false;
+ });
+ get('bn-enter').onclick = act(async () => {
+  if (!state.url || state.connectionAllowed === false) return openEdit();
+  await request('saveAddress', {url:get('bn-url').value});
+  const value = await request('enter');
+  state = {...state, ...value};
+  render();
+ });
+ get('bn-close-browser').onclick = act(async () => {
+  const button = get('bn-close-browser');
+  if (button.dataset.busy === 'true' || button.disabled) return;
+  button.dataset.busy = 'true';
+  render();
+  try {
+   const value = await request('closeBrowser');
+   state = {...state, ...value};
+   feedback('酒馆页面已关闭');
+  } finally {
+   delete button.dataset.busy;
+   render();
+  }
+ });
  const pluginIdentity=plugin=>String(plugin.id||plugin.packageName||'').toLowerCase();
  function renderPlugins(value){
   const health=value.health,healthId=String(health?.plugin?.id||'st-bainiaodata').toLowerCase();const plugins=Array.isArray(value.plugins)?value.plugins:[];
@@ -251,62 +372,37 @@ SOFTWARE.
  for(const [id,key]of [['bn-ball-size','ballSize'],['bn-ball-opacity','ballOpacity'],['bn-ball-position','ballPosition']]){get(id).oninput=()=>{if(id==='bn-ball-size')get('bn-size-value').textContent=get(id).value+' px';if(id==='bn-ball-opacity')get('bn-opacity-value').textContent=get(id).value+'%';};get(id).onchange=act(()=>setPreference(key,id==='bn-ball-position'?get(id).value:Number(get(id).value)));}
  root.querySelectorAll('[data-ball-shape]').forEach(el=>el.onclick=act(()=>setPreference('ballShape',el.dataset.ballShape)));root.querySelectorAll('[data-icon]').forEach(el=>el.onclick=act(()=>setPreference('icon',el.dataset.icon)));
  get('bn-ball-upload').onclick=act(()=>request('pickImage',{target:'ball'}));get('bn-icon-upload').onclick=act(()=>request('pickImage',{target:'shortcut'}));
- get('bn-system-open').onclick=()=>showView('system');get('bn-system-back').onclick=()=>showView('home');
+ for (const page of pages) {
+  get('bn-'+page+'-open').onclick=()=>showView(page);
+  get('bn-'+page+'-back').onclick=()=>showView(page==='guide'?'system':'home');
+ }
+ get('bn-network-connection').onclick=openEdit;
+ get('bn-connection-guide').onclick=()=>{closeEdit();showView('guide');};
+ get('bn-browser-back').onclick=act(()=>request('browserGoBack'));
+ get('bn-open-external').onchange=act(()=>setPreference('openExternal',get('bn-open-external').checked));
+ get('bn-cgnat').onchange=act(()=>setPreference('allowCgnat',get('bn-cgnat').checked));
+ for(const [form,input,type] of [['bn-login-form','bn-login-input','login'],['bn-trust-form','bn-trust-input','http']]){
+  get(form).onsubmit=act(async event=>{event.preventDefault();await changeNetworkEntry(type,get(input).value.trim(),false);get(input).value='';});
+ }
+ root.querySelectorAll('[data-cutout]').forEach(button=>button.onclick=act(()=>setPreference('cutoutMode',Number(button.dataset.cutout))));
  for(const fps of [0,20,30,45,60,90,120]){const button=document.createElement('button');button.type='button';button.dataset.frame=String(fps);button.textContent=fps?String(fps):'默认';button.onclick=act(()=>setPreference('frameRate',fps));get('bn-frame-options').append(button);}
  get('bn-frame-save').onclick=act(async()=>{const value=Number(get('bn-frame-custom').value);if(!Number.isInteger(value)||value<5||value>240)throw new Error('请输入 5–240 之间的帧率。');await setPreference('frameRate',value);});
  root.querySelectorAll('[data-idle]').forEach(button=>button.onclick=act(()=>setPreference('idleMode',Number(button.dataset.idle))));
  async function diagnostic(kind){const output=get('bn-diagnostic-output');output.hidden=false;output.textContent='正在读取…';try{const value=await request('diagnostic',{kind});output.textContent=value.text||'暂无记录。';}catch(error){output.textContent=error.message;}}
- get('bn-view-log').onclick=act(()=>diagnostic('log'));get('bn-view-report').onclick=act(()=>diagnostic('report'));get('bn-export-log').onclick=act(()=>request('exportLog'));get('bn-battery-settings').onclick=act(()=>request('systemPermission',{target:'battery'}));get('bn-notification-settings').onclick=act(()=>request('systemPermission',{target:'notifications'}));
+ get('bn-view-log').onclick=act(()=>diagnostic('log'));get('bn-view-report').onclick=act(()=>diagnostic('report'));get('bn-export-log').onclick=act(()=>request('exportLog'));get('bn-view-crashes').onclick=act(()=>diagnostic('crashes'));get('bn-battery-settings').onclick=act(()=>request('systemPermission',{target:'battery'}));get('bn-notification-settings').onclick=act(()=>request('systemPermission',{target:'notifications'}));
  get('bn-license').ontoggle=act(async()=>{if(get('bn-license').open&&!get('bn-license-content').textContent){const texts=await Promise.all(['LICENSE.txt','ASSET-LICENSES.txt'].map(async name=>(await fetch(name)).text()));get('bn-license-content').textContent=texts.join('\n\n');}});
- function closeDetail(){
-  const previous=currentDetail;currentDetail=null;get('bn-card-detail').hidden=true;get('bn-detail-content').replaceChildren();get('bn-detail-paging').hidden=true;get('bn-detail-title').textContent='角色卡详情';document.body.style.overflow='';
-  if(previous?.button.isConnected)previous.button.focus({preventScroll:true});
- }
- function completeCard(card){
-  if(card.shallow===true)return false;
-  if(card.shallow===false)return true;
-  return ['description','personality','scenario','first_mes'].every(key=>Object.prototype.hasOwnProperty.call(card.data||{},key)||Object.prototype.hasOwnProperty.call(card,key));
- }
- function showGreeting(){
-  const current=currentDetail;if(!current?.greetings)return;
-  const greeting=current.greetings[current.page];get('bn-greeting-title').textContent=greeting.label;
-  get('bn-greeting-text').textContent=greeting.text;get('bn-greeting-empty').hidden=Boolean(greeting.text);
-  get('bn-greeting-count').textContent=(current.page+1)+' / '+current.greetings.length;
-  get('bn-greeting-prev').disabled=current.page===0;get('bn-greeting-next').disabled=current.page===current.greetings.length-1;
-  get('bn-detail-content').scrollTop=0;
- }
- function renderDetail(current){
-  const card=current.card,data=card.data&&typeof card.data==='object'?card.data:card,field=key=>data[key]??card[key]??'',content=get('bn-detail-content');content.replaceChildren();
-  get('bn-detail-title').textContent=data.name||card.name||'角色卡详情';
-  for(const [label,key]of [['简介','description'],['设定','personality'],['场景','scenario']]){
-   const text=String(field(key));if(!text)continue;
-   const section=document.createElement('details'),summary=document.createElement('summary'),paragraph=document.createElement('p');section.className='bn-card-section';summary.textContent=label;summary.insertAdjacentHTML('beforeend','<i class="bn-details-chevron" data-lucide="chevron-right" aria-hidden="true"></i>');paragraph.className='bn-card-prose';paragraph.textContent=text;section.append(summary,paragraph);content.append(section);
+ iconize();
+ request('state').then(value => {
+  state = value;
+  render();
+  resetStatus();
+  window.BainiaoApp.ready = true;
+  ensureHomeStatus();
+  if (!state.overlayOnly && state.hostVisible !== false) refreshThemes();
+  if (state.updatePresentation) {
+   updateNotice = state.updatePresentation === 'notice';
+   openUpdate();
   }
-  const title=Object.assign(document.createElement('h3'),{id:'bn-greeting-title'}),text=Object.assign(document.createElement('p'),{id:'bn-greeting-text',className:'bn-card-prose'}),empty=Object.assign(document.createElement('p'),{id:'bn-greeting-empty',className:'bn-inline-note',textContent:'这条开场白为空。'});content.append(title,text,empty);
-  const alternates=field('alternate_greetings'),list=Array.isArray(alternates)?alternates:typeof alternates==='string'&&alternates?[alternates]:[];
-  current.greetings=[{label:'主开场白',text:String(field('first_mes'))},...list.map((value,index)=>({label:'备选开场白 '+(index+1),text:String(value??'')}))];current.page=0;get('bn-detail-paging').hidden=false;iconize();showGreeting();
- }
- async function openDetail(card,button){
-  const current={card,button,page:0};currentDetail=current;get('bn-detail-title').textContent=card.name||'角色卡详情';get('bn-detail-content').replaceChildren(Object.assign(document.createElement('p'),{className:'bn-inline-note',textContent:'正在读取角色卡…'}));get('bn-detail-paging').hidden=true;get('bn-card-detail').hidden=false;document.body.style.overflow='hidden';get('bn-detail-close').focus();
-  try{
-   if(!completeCard(card)){
-    const raw=await request('character',{avatar:card.avatar});
-    if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new Error('无法读取角色卡，请返回卡库后重试。');
-    Object.assign(card,raw);card.shallow=false;
-   }
-   if(currentDetail===current)renderDetail(current);
-  }catch(error){if(currentDetail===current)get('bn-detail-content').replaceChildren(Object.assign(document.createElement('p'),{className:'bn-error',textContent:error.message}));}
- }
- function clearCoverObserver(){if(coverObserver){coverObserver.disconnect();coverObserver.takeRecords();coverObserver=null;}}
- function observeUnloadedCovers(){clearCoverObserver();coverObserver=new IntersectionObserver((entries,observer)=>{for(const entry of entries)if(entry.isIntersecting){const image=entry.target;image.src=image.dataset.coverSrc;delete image.dataset.coverSrc;observer.unobserve(image);}},{rootMargin:'160px 0px'});get('bn-cards').querySelectorAll('img[data-cover-src]').forEach(image=>coverObserver.observe(image));}
- function renderCards(){clearCoverObserver();const query=get('bn-card-search').value.trim().toLocaleLowerCase(),filtered=cards.filter(card=>[card.name,...(Array.isArray(card.tags)?card.tags:[])].join(' ').toLocaleLowerCase().includes(query));const container=get('bn-cards');container.replaceChildren();get('bn-library-status').textContent=filtered.length?filtered.length+' 张角色卡':cards.length?'没有匹配的角色卡。':'卡库中还没有角色卡。';
-  for(const card of filtered){const button=document.createElement('button');button.type='button';button.className='bn-card';button.dataset.card=card.avatar;const image=document.createElement('img');image.alt='';image.loading='lazy';image.dataset.coverSrc='https://bainiao.local/cover?avatar='+encodeURIComponent(card.avatar);const title=document.createElement('strong');title.textContent=card.name||'未命名';button.append(image,title);button.onclick=()=>openDetail(card,button);container.append(button);}observeUnloadedCovers();
- }
- function cardSourceKey(){return [state.url||'',state.username||'',state.password||''].join('\u0000');}
- async function loadCards(force=false){if(!state.url){openEdit();return;}const key=cardSourceKey();if(!force&&cardsLoaded&&cardsSourceKey===key){get('bn-card-search').disabled=false;observeUnloadedCovers();return;}cards=[];cardsLoaded=false;cardsSourceKey='';get('bn-card-search').disabled=true;get('bn-library-status').textContent='正在读取角色卡…';get('bn-cards').replaceChildren();try{const loaded=await request('characters');if(!Array.isArray(loaded))throw new Error('无法读取角色卡列表，请先进入酒馆检查登录后重试。');cards=loaded;cardsLoaded=true;cardsSourceKey=key;get('bn-card-search').disabled=false;renderCards();}catch(error){get('bn-library-status').textContent=error.message;}}
- get('bn-library-open').onclick=act(async()=>{if(!state.url){openEdit();return;}showView('library');await loadCards();});get('bn-library-refresh').onclick=act(()=>loadCards(true));
- get('bn-card-search').oninput=renderCards;get('bn-library-back').onclick=()=>showView('home');get('bn-detail-close').onclick=closeDetail;get('bn-card-detail').onclick=event=>{if(event.target===event.currentTarget)closeDetail();};
- get('bn-greeting-prev').onclick=()=>{if(currentDetail?.page>0){currentDetail.page--;showGreeting();}};get('bn-greeting-next').onclick=()=>{if(currentDetail&&currentDetail.page<currentDetail.greetings.length-1){currentDetail.page++;showGreeting();}};
- document.addEventListener('keydown',event=>{if(event.key==='Escape'&&currentDetail){event.preventDefault();closeDetail();}});
- iconize();request('state').then(value=>{state=value;render();resetStatus();window.BainiaoApp.ready=true;ensureHomeStatus();if(!state.overlayOnly&&state.hostVisible!==false)refreshThemes();if(state.updatePresentation){updateNotice=state.updatePresentation==='notice';openUpdate();}request('localReady').catch(()=>{});}).catch(error=>feedback(error.message,true));
+  request('localReady').catch(() => {});
+ }).catch(error => feedback(error.message, true));
 })();
