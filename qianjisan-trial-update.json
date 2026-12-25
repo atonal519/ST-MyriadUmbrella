@@ -1,16 +1,16 @@
 {
   "app": "io.github.bainiao.browser.trial",
-  "updatedAt": "2026-11-04T11:48:34.732788Z",
+  "updatedAt": "2026-12-25T12:41:46.416715Z",
   "releases": [
     {
-      "versionName": "0.2.5",
-      "versionCode": 25,
-      "url": "https://github.com/atonal519/ST-MyriadUmbrella/releases/download/apk-v0.2.5/qianjisan-0.2.5.apk",
-      "size": 3257643,
-      "sha256": "8a8f1633308d68a6e497562eba786382964e5328402c31fecf638bf9d02e3ce3",
-      "date": "2026-11-04",
+      "versionName": "0.3.0",
+      "versionCode": 31,
+      "url": "https://github.com/atonal519/ST-MyriadUmbrella/releases/download/apk-v0.3.0/qianjisan-0.3.0.apk",
+      "size": 3164913,
+      "sha256": "ecb599134053730af1248d3eddae731f774e7b66934a7561304ab268ce768137",
+      "date": "2026-12-25",
       "channel": "trial",
-      "notes": "0.2.5 公开版本，可直接覆盖安装，保留连接、登录和本机偏好。\n\n- 修复熄屏后点亮屏幕直接显示酒馆、切到其他 App 才要求解锁的问题。\n- 移除启动时的锁屏显示和主动亮屏设置，恢复系统正常锁屏。\n- 屏幕常亮开关仍控制酒馆前台常亮；后台保活、生成和回复通知沿用原有设置。\n\n正式包与本次 0.2.5-test1（versionCode 25）试用包相同，已安装该试用包的用户无需重复升级。"
+      "notes": "千机伞 Android 0.3.0 可直接覆盖安装，保留已有连接、登录状态和本机偏好。装过 0.2.10 试用版也能正常升级。\n\n- 首页换用浅色和深色两套毛玻璃样式，连接状态和服务端插件集中显示。外壳移除了独立卡库，角色卡仍在酒馆里管理。\n- 改进长回复的后台保活。使用 Luker 时，生成期间和返回前台时会检查回复连接，必要时尝试重连。\n- 在「网络与账号」里管理登录域名和站外链接。连接失败可直接重试或修改地址，登录页不支持通行密钥时可切换登录方式。\n- 改进预设、世界书等文件的下载，新增启动恢复页和诊断日志导出。\n\n本次仅更新 Android 外壳，酒馆内的千机伞扩展单独更新。"
     }
   ]
 }
